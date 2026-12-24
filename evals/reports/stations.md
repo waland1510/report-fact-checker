@@ -1,6 +1,6 @@
 # Stations: where BIXI trips begin and end
 
-The network had {{1,295|supported|stations}} stations with departures in 2025. Ville-Marie has the most, with {{224|supported|stations_vm}}, ahead of Le Plateau-Mont-Royal with {{138|contradicted|stations_plateau|wrong digit}}.
+Departures were recorded under {{1,295|supported|stations}} station names in 2025. Ville-Marie has the most, with {{224|supported/unverifiable|stations_vm}}, ahead of Le Plateau-Mont-Royal with {{138|contradicted|stations_plateau|wrong digit}}.
 
 The busiest station was Métro Mont-Royal (Utilités publiques / Rivard), with {{131,489|supported|first}} departures. The station at du Mont-Royal / Clark came second with {{121,272|supported|second}}, and Laurier / St-Denis third with {{74,683|contradicted|third|another station's number}}.
 

@@ -8,6 +8,7 @@
   "ratio": {"sql": "select sum(trips) filter (borough = 'Le Plateau-Mont-Royal') / sum(trips) filter (borough = 'Ville-Marie') from daily_borough", "unit": "ratio"},
   "rosemont": {"sql": "select sum(trips) from daily_borough where borough = 'Rosemont - La Petite-Patrie'", "unit": "number"},
   "verdun": {"sql": "select sum(trips) from daily_borough where borough = 'Verdun'", "unit": "number"},
+  "top_three": {"context": "the size of the group"},
   "top3_share": {"sql": "with b as (select borough, sum(trips) as t from daily_borough group by 1) select 100.0 * (select sum(t) from (select t from b order by t desc limit 3)) / sum(t) from b", "unit": "percent"},
   "busiest_day": {"sql": "select day from daily_borough group by 1 order by sum(trips) desc limit 1", "unit": "date"},
   "busiest_day_trips": {"sql": "select sum(trips) as t from daily_borough group by day order by t desc limit 1", "unit": "number"},

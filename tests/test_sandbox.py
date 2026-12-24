@@ -22,6 +22,8 @@ def test_a_value_from_a_sample_is_marked(sandbox):
     [
         ("delete from trips", "Exactly one SELECT"),
         ("select 1; select 2", "Exactly one SELECT"),
+        ("select count(*) from trips where duration_s > ?", "has a parameter"),
+        ("select count(*) from trips where duration_s > $limit", "has a parameter"),
         ("selec 1 from", r"does not parse: [^\x1b]+$"),
         ("select 14193509", "does not read any data"),
         ("select 14193509 from trips limit 1", "does not read any data"),

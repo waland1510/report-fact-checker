@@ -4,7 +4,7 @@ BIXI riders made {{14.2 million|supported|total}} trips in 2025, an average of a
 
 ## Where people rode
 
-Le Plateau-Mont-Royal led the city with {{4,643,362|supported|plateau}} trips, or {{32.7|supported|plateau_share}}% of the total. Ville-Marie followed with {{3,251,715|contradicted|ville_marie|transposed digits}}. Le Plateau-Mont-Royal had {{twice|contradicted|ratio|exaggerated ratio}} as many trips as Ville-Marie. Rosemont - La Petite-Patrie came third with {{1.8 million|supported|rosemont}} trips. Verdun recorded {{224,281|contradicted|verdun|another borough's number}} trips. Together, the three busiest boroughs accounted for {{70|supported|top3_share}}% of all trips.
+Le Plateau-Mont-Royal led the city with {{4,643,362|supported|plateau}} trips, or {{32.7|supported|plateau_share}}% of the total. Ville-Marie followed with {{3,251,715|contradicted|ville_marie|transposed digits}}. Le Plateau-Mont-Royal had {{twice|contradicted|ratio|exaggerated ratio}} as many trips as Ville-Marie. Rosemont - La Petite-Patrie came third with {{1.8 million|supported|rosemont}} trips. Verdun recorded {{224,281|contradicted|verdun|another borough's number}} trips. Together, the {{three|context|top_three}} busiest boroughs accounted for {{70|supported|top3_share}}% of all trips.
 
 ## When people rode
 

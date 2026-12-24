@@ -28,6 +28,13 @@ def one(text, **kwargs):
         ("At 5 p.m. sharp.", "time", 17, None),
         ("At 12 am sharp.", "time", 0, None),
         ("In 2025 it grew.", "year", 2025, None),
+        ("Records fell on seven days.", "number", 7, None),
+        ("Twenty-one stations opened.", "number", 21, None),
+        ("Some two hundred bikes.", "number", 200, None),
+        ("It made three million trips.", "number", 3e6, None),
+        ("Returns are seven times faster.", "multiple", 7, None),
+        ("A ten-minute ride.", "duration", 10, "minutes"),
+        ("Up five per cent.", "percent", 5, None),
     ],
 )
 def test_figures_are_found_and_read(text, kind, value, unit):
@@ -63,7 +70,7 @@ def test_a_month_and_a_year_are_not_a_day():
         "1. Ottawa led.",
         "The 1st and 2nd stations.",
         "Model F1 was used.",
-        "No figures here.",
+        "No one figure here, someone said.",
     ],
 )
 def test_what_is_not_a_figure(text):

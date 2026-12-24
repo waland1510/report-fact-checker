@@ -93,6 +93,8 @@ class Sandbox:
         if len(statements) != 1 or not isinstance(statements[0], exp.Select | exp.SetOperation):
             raise UnusableQueryError("Exactly one SELECT is allowed.")
         tree = statements[0]
+        if tree.find(exp.Placeholder, exp.Parameter):
+            raise UnusableQueryError("The query has a parameter. Write the id of a hidden figure, such as F2, instead.")
         for node in tree.find_all(exp.Func):
             if (node.name if isinstance(node, exp.Anonymous) else node.sql_name()).lower() in _FORBIDDEN_FUNCTIONS:
                 raise UnusableQueryError("Functions that read files or the environment are not allowed.")

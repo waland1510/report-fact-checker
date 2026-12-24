@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 import pytest
 
-from fact_checker.compare import UnitMismatchError, convert, likely_cause, show, supports, supports_within
+from fact_checker.compare import UnitMismatchError, convert, gap, likely_cause, show, supports, supports_within
 from fact_checker.figures import find_figures
 
 
@@ -103,3 +103,10 @@ def test_likely_causes():
 )
 def test_a_margin_widens_what_a_figure_accepts(claim, actual, margin, expected):
     assert supports_within(fig(claim), actual, margin) is expected
+
+
+def test_a_near_miss_is_described_and_a_real_one_is_not():
+    assert gap(fig("98,618"), 98106) == "the report is 0.5% higher"
+    assert gap(fig("98,000"), 98106) == "the report is 0.1% lower"
+    assert gap(fig("99,500"), 98106) is None
+    assert gap(fig("June 11"), date(2025, 6, 12)) is None

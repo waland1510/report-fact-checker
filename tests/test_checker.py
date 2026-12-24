@@ -108,8 +108,10 @@ def test_a_definition_that_repeats_the_claim_elsewhere_is_hidden():
     text = "# Title\n\nPlateau had 4,643,362 trips.\n\nOf those 4.6 million trips, 32.7% were short."
     figures = find_figures(text)
 
-    assert passage(text, figures[0], figures, {"F2"}) == "# Title\n\nPlateau had [?] trips."
-    assert passage(text, figures[1], figures, set()).endswith("Of those [?] trips, [another figure]% were short.")
+    assert passage(text, figures[0], figures, {"F2"}) == (
+        "# Title\n\nPlateau had [?] trips.\n\nOf those [F2] trips, [F3]% were short."
+    )
+    assert passage(text, figures[1], figures, set()).endswith("Of those [?] trips, [F3]% were short.")
     assert "[?]" in passage(text, figures[1], figures, {"F1"}) and "4,643,362" not in passage(
         text, figures[1], figures, {"F1"}
     )
@@ -194,7 +196,7 @@ async def test_a_supported_figure_takes_one_query(catalog, data):
     assert len(model.asked) == 1
 
 
-@pytest.mark.parametrize(("votes", "verdict"), [(1, "contradicted"), (2, "context")])
+@pytest.mark.parametrize(("votes", "verdict"), [(1, "contradicted"), (2, "unverifiable")])
 async def test_skipping_a_figure_takes_a_majority_of_three(votes, verdict, catalog, data):
     class Wavering(ScriptedModel):
         async def definitions(self, passage):
@@ -205,3 +207,106 @@ async def test_skipping_a_figure_takes_a_majority_of_three(votes, verdict, catal
     report = await Checker(model, catalog, data).check("Verdun fell to 224,281 trips.")
 
     assert (report.findings[0].verdict, len(model.read)) == (verdict, 3)
+
+
+DAYS = "select count(*) from (select day from daily_borough group by 1 having sum(trips) > 80000)"
+
+
+async def test_a_near_miss_is_reported_as_close(catalog, data):
+    report, model = await check("Verdun had 322,500 trips.", catalog, data, query(VERDUN))
+
+    assert (report.findings[0].verdict, report.findings[0].actual) == ("close", "321,376")
+    assert "the report is 0.3% higher" in to_markdown(report, "r") and len(model.asked) == 1
+
+
+async def test_a_query_can_ask_for_a_limit_it_cannot_work_out(catalog, data):
+    ask = query("select count(*) from (select day from daily_borough group by 1 having sum(trips) > :F2)")
+    model = ScriptedModel({"F1": [ask, query(DAYS)]})
+    report = await Checker(model, catalog, data).check("Forty-two days saw more than 80,000 trips.")
+
+    assert [q.passage for q, _ in model.asked if q.figure_id == "F1"] == [
+        "[?] days saw more than [F2] trips.",
+        "[?] days saw more than 80,000 trips.",
+    ]
+    assert [f.verdict for f in report.findings] == ["supported", "context"]
+
+
+async def test_a_limit_another_figure_asks_for_is_never_called_wrong(catalog, data):
+    ask = query(DAYS.replace("80000", "/* REPLACE_WITH_F2 */ 10000"))
+    average = query("select sum(trips) / count(distinct day) from daily_borough")
+    model = ScriptedModel({"F1": [ask, query(DAYS)], "F2": [average]})
+    report = await Checker(model, catalog, data).check("In all, 42 days saw more than 90,000 trips.")
+
+    assert report.findings[1].verdict == "unverifiable"
+    assert "another figure uses it as a limit" in report.findings[1].reason
+
+
+async def test_the_claim_itself_cannot_be_asked_for(catalog, data):
+    report, model = await check("Verdun had 321,376 trips.", catalog, data, query("select F1 from stations limit 1"))
+
+    assert report.findings[0].verdict == "unverifiable"
+    assert not any("321,376" in q.text() for q, _ in model.asked)
+
+
+@pytest.mark.parametrize(("claim", "verdict"), [("31", "supported"), ("45", "unverifiable")])
+async def test_a_limit_that_no_query_uses_is_checked_as_a_claim(claim, verdict, catalog, data):
+    stations = query("select count(*) from stations where borough = 'Verdun'")
+    model = ScriptedModel({"F1": [query(VERDUN)], "F2": [stations]}, defining={"F2"})
+    report = await Checker(model, catalog, data).check(f"Verdun had 321,376 trips from {claim} stations.")
+
+    assert [f.verdict for f in report.findings] == ["supported", verdict]
+
+
+@pytest.mark.parametrize(
+    ("text", "sql", "unit"),
+    [
+        ("Of all trips, 8.4% ran longer than 30 minutes.", "duration_s > 1800", "fraction"),
+        ("Of all trips, 8.4% started on June 11.", "started_at::date = '2025-06-11'", "fraction"),
+    ],
+)
+async def test_a_limit_that_a_query_uses_is_left_alone(text, sql, unit, catalog, data):
+    share = query(f"select avg(case when {sql} then 1.0 else 0 end) from trips", unit)
+    model = ScriptedModel({"F1": [share]}, defining={"F2"})
+    report = await Checker(model, catalog, data).check(text)
+
+    assert report.findings[1].verdict == "context"
+    assert {q.figure_id for q, _ in model.asked} == {"F1"}
+
+
+def test_the_title_the_dateline_and_the_next_paragraph_are_always_shown():
+    text = "Title\n\nPosted: June 13, 2025\n\nEarly.\n\nBefore.\n\nTuesday saw 98,500 rides.\n\nAfter.\n\nLate."
+    figures = find_figures(text)
+
+    assert passage(text, figures[1], figures, {"F1"}).split("\n\n") == [
+        "Title",
+        "Posted: June 13, 2025",
+        "Before.",
+        "Tuesday saw [?] rides.",
+        "After.",
+    ]
+
+
+async def test_a_sample_too_small_to_tell_is_sent_back_for_an_exact_table(catalog, data):
+    exact = "select sum(avg_duration_s * trips) / sum(trips) from daily_borough where borough = 'Lachine'"
+    report, model = await check(
+        "Lachine averaged 31.8 minutes.", catalog, data, query(LACHINE, "minutes"), query(exact, "seconds")
+    )
+
+    assert (report.findings[0].verdict, report.findings[0].from_sample) == ("supported", False)
+    assert "31.8" not in model.asked[1][1].problem
+
+
+async def test_the_question_ends_with_the_sentence_it_is_about(catalog, data):
+    _, model = await check(
+        "LaSalle is small. Verdun had 321,376 trips. It is near the river.", catalog, data, query(VERDUN)
+    )
+
+    assert model.asked[0][0].text().endswith("is a number, in: Verdun had [?] trips.")
+
+
+async def test_a_second_look_at_a_limit_does_not_cast_doubt_on_a_finding(catalog, data):
+    backwards = query("select count(*) from stations where departures_2025 > F2")
+    model = ScriptedModel({"F1": [backwards], "F2": [query(VERDUN)]}, defining={"F1"})
+    report = await Checker(model, catalog, data).check("The top 9 places had 5 trips.")
+
+    assert report.findings[1].verdict == "contradicted"

@@ -5,21 +5,23 @@ from __future__ import annotations
 import asyncio
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .catalog import Catalog
-from .compare import Unit, UnitMismatchError, convert, likely_cause, show, supports, supports_within
+from .compare import Unit, UnitMismatchError, convert, gap, likely_cause, show, supports, supports_within
 from .figures import Figure, find_figures
 from .model import Model, Proposal, Question, Retry
 from .sandbox import Sandbox, UnusableQueryError
 
 _NARROW = 0.05
+_ID = re.compile(r"(?<![A-Za-z0-9])F\d+(?![A-Za-z0-9])")
 
-Verdict = Literal["supported", "contradicted", "unverifiable", "context"]
+Verdict = Literal["supported", "close", "contradicted", "unverifiable", "context"]
 
 
 class Finding(BaseModel):
@@ -34,6 +36,7 @@ class Finding(BaseModel):
     likely_cause: str | None = None
     sql: str | None = None
     from_sample: bool = False
+    needs: list[str] = Field(default_factory=list)
     attempts: int = 0
 
 
@@ -66,10 +69,21 @@ class Checker:
                 async with gate:
                     return await self._check(text, figure, figures, definitions, sandbox)
 
-            findings = await asyncio.gather(*(one(f) for f in figures))
+            findings = {f.id: f for f in await asyncio.gather(*(one(f) for f in figures))}
+            needed = {i for f in findings.values() for i in f.needs} - definitions
+            unused = [f for f in figures if f.id in definitions and not _used(text, f, figures, findings)]
+
+            async def again(figure: Figure) -> Finding:
+                async with gate:
+                    return await self._check(text, figure, figures, definitions - {figure.id}, sandbox)
+
+            for finding in await asyncio.gather(*(again(f) for f in unused)):
+                findings[finding.id] = _doubted(finding, "it reads as a limit, but nothing uses it")
+            for i in needed:
+                findings[i] = _doubted(findings[i], "another figure uses it as a limit")
         finally:
             con.close()
-        return Report(findings=findings, not_checked=_sentences_without_figures(text, figures))
+        return Report(findings=list(findings.values()), not_checked=_sentences_without_figures(text, figures))
 
     async def _definitions(self, text: str, figures: list[Figure], gate: asyncio.Semaphore) -> set[str]:
         """A majority of three: a finding skipped by mistake is never checked, and a limit checked is a false alarm."""
@@ -96,27 +110,53 @@ class Checker:
         if figure.id in definitions:
             finding.verdict, finding.reason = "context", "says what another figure is about"
             return finding
-        question = Question(figure.id, passage(text, figure, figures, definitions), _expects(figure))
-        first = await self._answer(finding, figure, question, sandbox)
+
+        def ask(visible: set[str]) -> Question:
+            shown = passage(text, figure, figures, visible)
+            sentence = next(shown[s:e].strip() for s, e in _spans(shown) if "[?]" in shown[s:e])
+            return Question(figure.id, shown, sentence, _expects(figure))
+
+        hidden = {f.id for f in figures if f.kind != "year"} - definitions - {figure.id}
+        first = await self._answer(finding, figure, ask, definitions, hidden, sandbox)
         if first.verdict != "contradicted":
             return first
-        return _confirmed(first, await self._answer(finding, figure, question, sandbox))
+        return _confirmed(first, await self._answer(finding, figure, ask, definitions, hidden, sandbox))
 
-    async def _answer(self, blank: Finding, figure: Figure, question: Question, sandbox: Sandbox) -> Finding:
-        finding, retry = blank.model_copy(), None
-        for attempt in (1, 2):
+    async def _answer(
+        self,
+        blank: Finding,
+        figure: Figure,
+        ask: Callable[[set[str]], Question],
+        visible: set[str],
+        hidden: set[str],
+        sandbox: Sandbox,
+    ) -> Finding:
+        finding, question, retry, failures = blank.model_copy(), ask(visible), None, 0
+        too_small = None
+        while failures < 2:
             proposal = await self.model.propose(self.catalog.describe(), question, retry)
-            finding.attempts, finding.reading, finding.sql = attempt, proposal.reading, proposal.sql
+            finding.attempts += 1
+            finding.reading, finding.sql = proposal.reading, proposal.sql
+            needed = set(_ID.findall(proposal.sql or "")) & hidden
+            if needed and not finding.needs:
+                finding.needs, question, retry = sorted(needed), ask(visible | needed), None
+                continue
+            if proposal.kind != "query" and too_small:
+                break
             if proposal.kind != "query":
                 finding.reason, finding.sql = proposal.reason, None
                 return finding
             try:
                 self._decide(finding, figure, proposal, sandbox)
-                return finding
+                if finding.verdict != "unverifiable" or failures:
+                    return finding
+                too_small = finding.model_copy()
+                raise UnusableQueryError("The sample is too small for this. Use an exact table if one can answer it.")
             except (UnusableQueryError, UnitMismatchError) as error:
+                failures += 1
                 finding.reason = f"no usable query: {error}"
                 retry = Retry(proposal, str(error))
-        return finding
+        return too_small.model_copy(update={"attempts": finding.attempts}) if too_small else finding
 
     @staticmethod
     def _decide(finding: Finding, figure: Figure, proposal: Proposal, sandbox: Sandbox) -> None:
@@ -133,7 +173,9 @@ class Checker:
             finding.verdict = "contradicted"
         if value.margin and figure.kind not in ("date", "time"):
             finding.actual += f" ± {show(figure, convert(figure, value.margin, proposal.unit))}"
-        if finding.verdict == "contradicted":
+        if finding.verdict == "contradicted" and (difference := gap(figure, actual)):
+            finding.verdict, finding.reason = "close", difference
+        elif finding.verdict == "contradicted":
             finding.likely_cause = likely_cause(figure, actual)
 
     @staticmethod
@@ -166,12 +208,36 @@ def _confirmed(first: Finding, second: Finding) -> Finding:
     )
 
 
+def _doubted(finding: Finding, doubt: str) -> Finding:
+    """The verdict on a figure that may only be a limit: it can be supported, but only a person can call it wrong."""
+    if finding.verdict == "supported":
+        return finding
+    if finding.verdict == "unverifiable":
+        return finding.model_copy(update={"verdict": "context", "reason": "says what another figure is about"})
+    reason = f"{doubt}; as a claim, the data says {finding.actual} ({finding.reading})"
+    return finding.model_copy(
+        update={"verdict": "unverifiable", "actual": None, "likely_cause": None, "reason": reason}
+    )
+
+
+def _used(text: str, figure: Figure, figures: list[Figure], findings: dict[str, Finding]) -> bool:
+    """Whether a query for the same paragraph contains the figure, in any form it could be written in."""
+    start, end = next(block for block in _blocks(text) if block[0] <= figure.start < block[1])
+    queries = " ".join(findings[f.id].sql or "" for f in figures if start <= f.start < end)
+    numbers = {float(n) for n in re.findall(r"\d+(?:\.\d+)?", queries)}
+    if figure.month_day:
+        return set(figure.month_day) <= numbers
+    value = figure.value
+    forms = (value, value * 60, value * 3600, value / 100, 1 - value / 100, 100 - value)
+    return any(abs(form - number) < 1e-6 for form in forms for number in numbers)
+
+
 def labelled(text: str, block: tuple[int, int], figures: list[Figure]) -> str:
     return _replaced(text, block, {f: f"[{f.id}]" for f in figures if f.kind != "year"})
 
 
 def passage(text: str, figure: Figure, figures: list[Figure], definitions: set[str]) -> str:
-    """The headings, the paragraph before and the figure's own paragraph or table row, with every finding hidden."""
+    """The title, dateline and heading, and the paragraphs around the figure, with every finding hidden."""
     blocks = _blocks(text)
     own = next(i for i, (start, end) in enumerate(blocks) if start <= figure.start < end)
     headings = [i for i in range(own) if text[blocks[i][0] :].startswith("#")]
@@ -182,9 +248,10 @@ def passage(text: str, figure: Figure, figures: list[Figure], definitions: set[s
         if other.id == figure.id:
             marks[other] = "[?]"
         elif not visible or repeats:
-            marks[other] = "[another figure]"
-    shown = [_replaced(text, blocks[i], marks) for i in sorted({*headings[:1], *headings[-1:], max(0, own - 1), own})]
-    return "\n\n".join([*shown[:-1], _own_row(shown[-1])]).strip()
+            marks[other] = f"[{other.id}]"
+    near = {0, 1, *headings[-1:], own - 1, own, own + 1} & set(range(len(blocks)))
+    shown = {i: _replaced(text, blocks[i], marks) for i in sorted(near)}
+    return "\n\n".join(_own_row(block) if i == own else block for i, block in shown.items()).strip()
 
 
 def _own_row(block: str) -> str:

@@ -9,6 +9,7 @@ from .figures import Figure
 
 Unit = Literal["number", "percent", "fraction", "seconds", "minutes", "hours", "ratio", "date", "hour_of_day"]
 _SECONDS = {"seconds": 1, "minutes": 60, "hours": 3600}
+_NEAR = 0.01
 _EXPECTED = {
     "number": "a plain number (unit number)",
     "percent": "a percentage (unit percent on a 0-100 scale, or fraction on a 0-1 scale)",
@@ -77,6 +78,16 @@ def supports_within(figure: Figure, actual: float, margin: float) -> bool:
     """Whether any value within the margin supports the figure. The closest one to the claim or an end decides."""
     low, high = actual - margin, actual + margin
     return any(supports(figure, value) for value in (low, high, min(max(figure.value, low), high)))
+
+
+def gap(figure: Figure, actual: float | date) -> str | None:
+    """How a near miss differs: 1% or less is more often another way of counting or rounding than a mistake."""
+    if isinstance(actual, date) or figure.kind in ("date", "time") or not actual:
+        return None
+    share = figure.value / actual - 1
+    if abs(share) > _NEAR:
+        return None
+    return f"the report is {abs(share) * 100:.1g}% {'higher' if share > 0 else 'lower'}"
 
 
 def show(figure: Figure, actual: float | date) -> str:

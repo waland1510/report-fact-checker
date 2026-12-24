@@ -1,4 +1,7 @@
-"""Reports with known errors. Each figure is marked {{text|verdict|key|planted error}}; the checker sees plain text."""
+"""Reports with known errors. Each figure is marked {{text|verdict|key|known error}}; the checker sees plain text.
+
+Where more than one verdict is right, the mark lists them: supported/unverifiable.
+"""
 
 from __future__ import annotations
 
@@ -13,7 +16,7 @@ from .fake import ScriptedModel
 from .figures import find_figures
 from .model import Model, Proposal
 
-_MARK = re.compile(r"\{\{(?P<text>[^{}|]+)\|(?P<verdict>\w+)\|(?P<key>\w+)(?:\|(?P<planted>[^{}|]+))?\}\}")
+_MARK = re.compile(r"\{\{(?P<text>[^{}|]+)\|(?P<verdict>[\w/]+)\|(?P<key>\w+)(?:\|(?P<planted>[^{}|]+))?\}\}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +41,7 @@ class Graded:
 
     @property
     def passed(self) -> bool:
-        return self.expected.verdict == self.finding.verdict
+        return self.finding.verdict in self.expected.verdict.split("/")
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,7 +82,7 @@ def score(graded: list[Graded]) -> Score:
         caught=sum(g.finding.verdict == "contradicted" for g in planted),
         false_comfort=sum(g.finding.verdict == "supported" for g in planted),
         others=len(others),
-        false_alarms=sum(g.finding.verdict == "contradicted" for g in others),
+        false_alarms=sum(g.finding.verdict == "contradicted" and not g.passed for g in others),
         correct=sum(g.passed for g in graded),
         total=len(graded),
     )

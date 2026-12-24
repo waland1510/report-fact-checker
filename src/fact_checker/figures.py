@@ -50,7 +50,16 @@ _WORDS: list[tuple[re.Pattern[str], Kind, float]] = [
     (re.compile(r"\b(?:a|one)[- ]third(?= of\b)", re.I), "percent", 100 / 3),
     (re.compile(r"\b(?:a|one)[- ]quarter(?= of\b)", re.I), "percent", 25),
 ]
-_SCALES = {"thousand": 1e3, "k": 1e3, "million": 1e6, "M": 1e6, "billion": 1e9, "bn": 1e9}
+_UNITS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen"]
+_UNITS += ["fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+_TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+_SPELLED = re.compile(
+    rf"(?<![\w-])(?:(?P<ten>{'|'.join(_TENS)})(?:[- ](?P<one>{'|'.join(_UNITS[:9])}))?"
+    rf"|(?P<unit>{'|'.join(_UNITS[1:])}))"
+    r"(?:\s(?P<scale>hundred|thousand|million|billion))?(?![\w]|-(?!second|minute|hour))",
+    re.IGNORECASE,
+)
+_SCALES = {"hundred": 1e2, "thousand": 1e3, "k": 1e3, "million": 1e6, "M": 1e6, "billion": 1e9, "bn": 1e9}
 _QUALIFIERS: list[tuple[Qualifier, str]] = [
     ("just_over", r"just over|slightly (?:more than|over)|a little over"),
     ("nearly", r"nearly|almost|close to|just under|just short of"),
@@ -100,6 +109,8 @@ def find_figures(report: str, names: frozenset[str] = frozenset()) -> list[Figur
             add(m.start(), m.end(), kind=kind, value=value, step=value * _APPROXIMATE)
     for m in _NUMBER.finditer(report):
         add(m.start(), m.end(), **_number(m, report))
+    for m in _SPELLED.finditer(report):
+        add(m.start(), m.end(), **_spelled(m, report))
 
     ordered = sorted(found, key=lambda f: f["start"])
     return [Figure(id=f"F{i}", qualifier=_qualifier(report, f["start"]), **f) for i, f in enumerate(ordered, 1)]
@@ -124,18 +135,30 @@ def _number(m: re.Match[str], report: str) -> dict[str, object]:
     digits, decimals = m["int"].replace(",", ""), m["dec"] or ""
     scale = _SCALES.get(m["scale"] or m["short"] or "", 1.0)
     value = float(f"{digits}.{decimals or 0}") * scale
-    after = _UNIT_AFTER.match(report, m.end())
-    kind: Kind = "number"
-    unit = None
-    if after and after["pct"]:
-        kind = "percent"
-    elif after and after["times"]:
-        kind = "multiple"
-    elif after:
-        kind, unit = "duration", {"min": "minute"}.get(after["unit"].lower(), after["unit"].lower()) + "s"
-    elif re.fullmatch(r"(?:19|20)\d{2}", m.group(0)):
+    kind, unit = _kind(report, m.end())
+    if kind == "number" and re.fullmatch(r"(?:19|20)\d{2}", m.group(0)):
         kind = "year"
     return {"kind": kind, "value": value, "unit": unit, "step": _rounding(digits, decimals, scale, value)}
+
+
+def _spelled(m: re.Match[str], report: str) -> dict[str, object]:
+    tens = 10 * (_TENS.index(m["ten"].lower()) + 2) if m["ten"] else 0
+    ones = m["one"] or m["unit"]
+    scale = _SCALES[m["scale"].lower()] if m["scale"] else 1.0
+    value = (tens + (_UNITS.index(ones.lower()) + 1 if ones else 0)) * scale
+    kind, unit = _kind(report, m.end())
+    return {"kind": kind, "value": value, "unit": unit, "step": 0.5 * scale}
+
+
+def _kind(report: str, end: int) -> tuple[Kind, str | None]:
+    after = _UNIT_AFTER.match(report, end)
+    if not after:
+        return "number", None
+    if after["pct"]:
+        return "percent", None
+    if after["times"]:
+        return "multiple", None
+    return "duration", {"min": "minute"}.get(after["unit"].lower(), after["unit"].lower()) + "s"
 
 
 def _rounding(digits: str, decimals: str, scale: float, value: float) -> float:

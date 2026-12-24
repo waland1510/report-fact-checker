@@ -31,15 +31,17 @@ When unsure, answer finding.
 INSTRUCTIONS = """
 You help check the figures in a report against a database. One figure is hidden from you and shown as [?].
 Write the query whose result belongs in that place. You are not told what the report says there: code compares.
-[another figure] marks the report's other findings, hidden because they may be wrong. Work out from the database
-anything you need from them.
+Ids such as [F7] mark the report's other findings, hidden because they may be wrong. Work out from the database
+anything you need from them. If your query needs one that only the author could have chosen, such as the limit in
+"[?] orders were above [F2] dollars", write its id in the SQL (amount > F2) and you will be given its value. Never make
+up a value for it.
 
 Answer with a kind:
 - query: one DuckDB SELECT returning one row and one column, the true value of the hidden figure. Say in unit what
   your query returns: number, percent (0 to 100), fraction (0 to 1), seconds, minutes, hours, ratio (3 for "3 times as
   many"), date, or hour_of_day (0 to 23).
-- unverifiable: the tables cannot answer it, for example another year, money, plans or causes. Say in reason what is
-  missing.
+- unverifiable: the tables cannot answer it, for example another year, money, plans or causes, or [?] is itself a limit
+  the author chose. Say in reason what is missing.
 
 Rules:
 - Take names from the sentence, not from its conclusions. For "X was the busiest, with [?] trips", count the trips of X.
@@ -64,10 +66,11 @@ class Roles(BaseModel):
 class Question:
     figure_id: str
     passage: str
+    sentence: str
     expects: str
 
     def text(self) -> str:
-        return f"Passage:\n\n{self.passage}\n\nThe hidden figure [?] is {self.expects}."
+        return f"Passage:\n\n{self.passage}\n\nThe hidden figure [?] is {self.expects}, in: {self.sentence}"
 
 
 class Proposal(BaseModel):
@@ -99,12 +102,13 @@ class AzureModel:
 
     @classmethod
     def from_env(cls) -> AzureModel:
-        from azure.identity import AzureCliCredential, DefaultAzureCredential, get_bearer_token_provider
-        from openai import AsyncAzureOpenAI
-
         endpoint, deployment = os.environ.get("RFC_FOUNDRY_ENDPOINT"), os.environ.get("RFC_CHAT_DEPLOYMENT")
         if not endpoint or not deployment:
             raise RuntimeError("RFC_FOUNDRY_ENDPOINT and RFC_CHAT_DEPLOYMENT are required in azure mode.")
+
+        from azure.identity import AzureCliCredential, DefaultAzureCredential, get_bearer_token_provider
+        from openai import AsyncAzureOpenAI
+
         subscription = os.environ.get("RFC_AZURE_CLI_SUBSCRIPTION")
         credential = AzureCliCredential(subscription=subscription) if subscription else DefaultAzureCredential()
         tokens = get_bearer_token_provider(credential, "https://cognitiveservices.azure.com/.default")

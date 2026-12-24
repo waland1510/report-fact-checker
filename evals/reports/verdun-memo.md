@@ -4,8 +4,8 @@ Prepared for the southwest working group.
 
 - Verdun generated {{321,000|supported|verdun_total}} trips over the year.
 - Its best day was {{19 July|supported|verdun_best_day}}, when {{2,320|supported|verdun_best}} trips started there.
-- The borough has {{31|supported|verdun_stations}} stations. The busiest, Hickson / Wellington, had {{26,054|supported|hickson}} departures.
-- LaSalle, next door, managed only {{39,433|contradicted|lasalle|another borough's number}} trips from {{23|supported|lasalle_stations}} stations.
+- The borough has {{31|supported/unverifiable|verdun_stations}} stations. The busiest, Hickson / Wellington, had {{26,054|supported|hickson}} departures.
+- LaSalle, next door, managed only {{39,433|contradicted|lasalle|another borough's number}} trips from {{23|supported/unverifiable|lasalle_stations}} stations.
 - Le Sud-Ouest is in another league, with {{1.04 million|supported|sud_ouest}} trips.
 
 Verdun had {{8.15|supported|verdun_lachine}} times as many trips as Lachine and {{twice|contradicted|verdun_outremont|exaggerated ratio}} as many as Outremont.

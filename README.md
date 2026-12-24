@@ -12,29 +12,37 @@ A full example: [the report](examples/year-in-numbers.md), with seven errors pla
 
 The model never judges a figure, and never sees the one it is checking.
 
-1. **Code finds the figures**: numbers, percentages, durations, dates, times and words such as "twice".
+1. **Code finds the figures**: numbers in digits or words, percentages, durations, dates and times.
 2. **The model sorts them**, with every figure replaced by a label. In "8% of trips ran longer than 30 minutes", the 8%
-   is a finding and the 30 is only a limit. A majority of three answers decides.
+   is a finding and the 30 is only a limit. A majority of three answers decides, and the queries then test the result:
+   a limit no query uses is checked as a claim.
 3. **The model writes one query per finding**, from a passage where that finding is `[?]` and the others are hidden.
 4. **Code runs the query** in a sandbox: one `SELECT`, only the catalog's tables, one value back.
 5. **Code compares** the value with the figure, at the precision the report uses: "4.6 million" covers 4.55 to 4.65
-   million. Values from a sample get a margin of error.
+   million. Values from a sample get a margin of error. A miss of 1% or less is reported as **close**, since it is more
+   often another way of counting than a mistake.
 6. **Calling a figure wrong takes two separate queries.** If only one contradicts it, the figure goes to a person.
 
 The reasons are in [docs/adr](docs/adr).
 
 ## Results
 
-`gpt-5-mini`, three rounds per report ([details](evals/results/azure-20261223.md)):
+`gpt-5-mini`, three rounds each. **It is not ready for real documents**: on published articles, about one figure in nine
+is wrongly called contradicted.
 
-| Report | Planted errors caught | Marked supported | False alarms | Right verdict |
+| | Known errors caught | Marked supported | False alarms | Right verdict |
 |---|---|---|---|---|
-| `verdun-memo`, not seen while building | 18 of 18 | 0 | 2 of 90 | 98 of 108 |
-| `stations`, used for tuning | 12 of 12 | 0 | 0 of 66 | 75 of 78 |
-| `year-in-numbers`, used for tuning | 21 of 21 | 0 | 0 of 51 | 72 of 72 |
+| Three real articles, not seen while building | 0 of 3 | 0 | 21 of 192 | 159 of 195 |
+| Three reports written for testing, used for tuning | 51 of 51 | 0 | 1 of 210 | 255 of 261 |
 
-The first row is the one to trust. It is still one short report about one dataset, written by the same author as the
-checker, so expect worse on real documents.
+The articles are BIXI's [100 million trips release](https://s3.ca-central-1.amazonaws.com/cdn.bixi.com/wp-content/uploads/2025/11/Communique_BIXI_100Mdeplacements_EN.pdf)
+and stories by [CBC](https://www.cbc.ca/lite/story/1.7559855) and [The Canadian Press](https://cfjctoday.com/?p=1016551)
+on the June 2025 transit strike. Their text is not in this repository. The known error is CBC's: it dates the record of
+98,500 trips to a Tuesday, and it fell on a Wednesday. The checker flagged that figure in every round, but twice as
+close and once as two readings that disagree, never naming the day.
+
+Details: [test reports](evals/results/azure-20261223.md), [articles](evals/results/real-articles-20261223.md),
+[what they showed](docs/adr/0005-real-articles.md).
 
 ## Run it
 
@@ -52,19 +60,18 @@ export RFC_FOUNDRY_ENDPOINT=https://<account>.services.ai.azure.com RFC_CHAT_DEP
 ```
 
 It signs in with your Azure login; set `RFC_AZURE_CLI_SUBSCRIPTION` to pin a subscription. A report with about 25
-figures takes about 45 model calls and 50,000 tokens. The exit code is 1 if anything is contradicted and 2 on an error.
-`RFC_MODE=azure` runs the evals on the real model.
+figures takes about 50 model calls and 60,000 tokens. The exit code is 1 if anything is contradicted and 2 on an error.
+`RFC_MODE=azure` runs the evals on the real model, and `evals --folder` runs marked reports you keep elsewhere.
 
 To use your own data, make a folder with Parquet or CSV files and a `catalog.json` like
 [this one](data/bixi/catalog.json), then pass `--data`.
 
 ## What it misses
 
-- **A limit mistaken for a finding.** It is then hidden, and the count that depends on it cannot be checked. Once the
-  model made up a limit, which caused a false alarm. All but three of the wrong verdicts on `verdun-memo` or `stations`
-  come from sorting mistakes like this.
-- **Claims without a figure**, such as "Verdun grew fastest". They are listed as not checked. So are numbers written as
-  words, such as "three".
+- **Data that measures something else.** This is the main cause of false alarms. Asked about bicycles counted on a path,
+  the model sums BIXI departures nearby; asked about cities, it counts boroughs.
 - **A question read the wrong way.** If the query answers something else and the result happens to match, the figure is
   marked supported. The reading is printed beside each verdict so that you can check it.
+- **An error outside the figure**, such as a right number on the wrong day.
+- **Claims without a figure**, such as "Verdun grew fastest". They are listed as not checked.
 - **Languages other than English**, and formats other than plain text and Markdown.
