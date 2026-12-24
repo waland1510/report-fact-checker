@@ -39,15 +39,31 @@ The real one: a note gives 26,850,499 as the 2023 investment in capital assets, 
 may be a reason for it that the statement does not give.
 
 The 8 false alarms came from two reading faults, an unlabelled total that was missed and note numbers read as amounts.
-Both are fixed. The links have not been run on a new document since.
 
-## The fictional condo, seven runs while the review step was being built
+With both fixed, and the model asked three narrow questions instead of one broad one, one run each on two statements it
+had not seen:
+
+| Statement | Links that agree | Unexplained | To look at |
+|---|---|---|---|
+| AFP Canada | 14 | 0 | 1, a misreading |
+| Canadian Olympic Foundation | 13 | 0 | 0 |
+
+Then three errors were planted in a copy of the AFP statement, in amounts that no sum covers. Two came back "to look
+at". The third was missed, because the relation was not proposed in that run.
+
+## The fictional condo
+
+Seven full runs with one broad question, while the review step was being built:
 
 | Slip in the document | Found in |
 |---|---|
 | The surplus is not fully allocated to the two funds | 6 of 7 |
 | The contingency fund does not carry over | 2 of 7, both counting the contribution twice |
 | 300,000 $ billed when one instalment of 150,000 $ was due | 2 of 7 |
+
+How often the model proposed the first two at all: with one broad question, 5 and 2 times in 6; with three narrow ones,
+4 and 4 times in 4. One full run with the narrow questions reported the first as unexplained and listed the second "to
+look at", with the right sum. That run is the example in this repository.
 
 [k]: https://kidney.ca/KFOC/media/images/PDFs/KFOC_Financial-statements_2024.pdf
 [o]: https://olympic.ca/wp-content/uploads/2025/05/Canadian-Olympic-Foundation-2024-FS-FINAL_signed.pdf

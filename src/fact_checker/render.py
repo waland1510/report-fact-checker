@@ -63,8 +63,10 @@ def agreement_to_markdown(found: Agreement, title: str, planted: list[Planted] |
             for c, why in found.dropped
         ]
     if planted:
-        caught = sum(p.caught for p in planted)
-        lines += ["", f"If one amount were mistyped, this would notice {caught} times out of {len(planted)}."]
+        sums = sum(p.by_sums for p in planted)
+        lines += ["", f"If one amount were mistyped, the sums would notice {sums} times out of {len(planted)}."]
+        if more := sum(p.caught for p in planted) - sums:
+            lines[-1] += f" The links found in this run could notice {more} more."
     if found.uncovered:
         lines += ["", "## Amounts no check touches", ""] + [f"- {_name(a)}: {_money(a.value)}" for a in found.uncovered]
     return "\n".join(lines) + "\n"

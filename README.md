@@ -61,9 +61,11 @@ It says "unexplained", not "wrong": there may be a good reason that the document
 
 - **The sums can be relied on.** On three published statements that the code had never been tried on, it found 273 sums
   and raised no false alarm. If one amount in them were mistyped, the sums would notice 93% of the time.
-- **The links cannot, yet.** On five published statements they gave one real finding, a note and a balance sheet with
-  different figures for the same thing, and 8 false alarms. The faults behind those are fixed, but the links have not
-  been measured on new documents since. They also vary from run to run.
+- **The links are a help, not a guarantee.** On two new statements, 27 links agreed, nothing was wrongly called
+  unexplained, and one misreading was listed "to look at". On five earlier ones they gave one real finding, a note and
+  a balance sheet with different figures for the same thing, and 8 false alarms, from reading faults that are now fixed.
+  They vary from run to run: of three errors planted where
+  only a link could show them, two were listed "to look at" and one was missed.
 
 An example: [a fictional condo's statements](evals/statements/jardins-plateau-2024.txt) and
 [the result](examples/jardins-plateau-2024.agrees.md). Details: [results](evals/results/statements-20261223.md) and
@@ -89,8 +91,8 @@ figures takes about 60 model calls and 75,000 tokens; the population release, wi
 code is 1 if anything is contradicted and 2 on an error. `RFC_MODE=azure` runs the evals on the real model, and `evals
 --folder` runs marked reports you keep elsewhere.
 
-To check a financial statement, `--totals-only` needs no model. Reading a PDF needs `pip install -e ".[pdf]"`; a scan
-will not work.
+Checking a financial statement takes 4 or 5 model calls and about 20,000 tokens; `--totals-only` needs no model.
+Reading a PDF needs `pip install -e ".[pdf]"`; a scan will not work.
 
 To use your own data, make a folder with Parquet or CSV files and a `catalog.json` like
 [this one](data/bixi/catalog.json), then pass `--data`. The descriptions matter: they are all the model knows about what

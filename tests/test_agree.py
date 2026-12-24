@@ -6,7 +6,7 @@ import pytest
 from fact_checker.__main__ import main
 from fact_checker.agree import agree, evaluate
 from fact_checker.fake import ScriptedReader
-from fact_checker.model import Link, Review
+from fact_checker.model import FOCUSES, AzureModel, Link, Links, Review
 from fact_checker.pdf import _line
 from fact_checker.planted import plant
 from fact_checker.render import agreement_to_markdown
@@ -231,6 +231,36 @@ async def test_a_correction_must_hold_and_keep_the_question(verdict, parts, gaps
     kept = [c for c in found.checks if c.kind == "link"]
     assert (len(found.gaps), len(found.doubtful), len(kept)) == (gaps, doubtful, links)
     assert len(found.dropped) == (verdict == "drop")
+
+
+async def test_every_kind_of_link_is_asked_for_and_the_answers_are_merged(monkeypatch):
+    asked = []
+
+    async def answer(self, messages, shape, **options):
+        asked.append(messages[0]["content"])
+        return Links(links=[Link(total=f"A{len(asked)}", parts="A9", reason="")])
+
+    monkeypatch.setattr(AzureModel, "_ask", answer)
+
+    links = await AzureModel(client=None, deployment="").links("Cash A1 A2")
+
+    assert [x.total for x in links] == ["A1", "A2", "A3"]
+    assert all(sum(focus in text for text in asked) == 1 for focus in FOCUSES)
+
+
+async def test_the_same_relation_written_two_ways_is_reported_once():
+    statement = read(SMALL)
+    a = ids(statement)
+    excess, reserve = a["Excess of revenue", "2024"], a["Allocated to the reserve", "2024"]
+    operations = a["Allocated to operations", "2024"]
+    links = [
+        Link(total=excess, parts=f"{reserve} + {operations}", reason=""),
+        Link(total=reserve, parts=f"{excess} - {operations}", reason=""),
+    ]
+
+    found = await agree(statement, ScriptedReader(links, [{1: Review(number=1, reason="", verdict="stands")}]))
+
+    assert len(found.gaps) == 1 and found.doubtful == []
 
 
 async def test_a_link_with_the_other_sign_agrees():

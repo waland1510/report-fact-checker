@@ -21,6 +21,7 @@ class Planted:
     amount: Amount
     typed: str
     caught: bool
+    by_sums: bool
 
 
 def plant(found: Agreement, seed: int = 0) -> list[Planted]:
@@ -32,8 +33,8 @@ def plant(found: Agreement, seed: int = 0) -> list[Planted]:
         changed = read(statement.text[: amount.start] + typed + statement.text[amount.end :])
         checks = check(changed)
         failed = [c for c in checks + test(links, changed, checks) if not c.holds]
-        caught = any(amount.id in c.ids and frozenset(c.ids) not in before for c in failed)
-        results.append(Planted(amount, typed, caught))
+        noticed = [c for c in failed if amount.id in c.ids and frozenset(c.ids) not in before]
+        results.append(Planted(amount, typed, bool(noticed), any(c.kind != "link" for c in noticed)))
     return results
 
 

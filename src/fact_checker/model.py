@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -75,13 +76,8 @@ LINKS = """
 You help check that a financial statement agrees with itself. Every amount is hidden and shown as an id such as A12.
 (A12) in brackets is a negative amount. Write the relations that must hold between the amounts: code does the maths.
 
-Look for:
-- the same amount given twice: in two statements, or in a statement and a note;
-- a balance that carries over: opening balance + what was added - what was used = closing balance, for each fund, for
-  cash and for net assets. The closing balance of one year is the opening balance of the next;
-- an amount split into parts: a surplus and where it was allocated, a note that breaks down a line;
-- a sentence in a note that ties amounts together, such as instalments, or a share of a total;
-- the main identity: assets = liabilities + net assets.
+Look only for this kind, everywhere in the document:
+{focus}
 Skip plain sums of the rows of one table, unless the total comes first. They are checked already.
 
 Write each relation as total = parts. total is one id. parts is arithmetic on ids with + - * / and brackets, and whole
@@ -89,6 +85,24 @@ numbers up to 100 when the text states them. An id in brackets in the text is al
 Give one relation per year or column. In reason, say in a few words why it must hold. Include a relation when the
 document says it must hold, even if you suspect that it will not.
 """.strip()
+
+FOCUSES = (
+    """
+- a balance that carries over: opening balance + what was added - what was used = closing balance. Go through every
+  fund, reserve, deferred amount, cash and total net assets in turn. The closing balance of one year is the opening
+  balance of the next. Something added can appear in two places, such as a contribution that is also shown as an
+  allocation: count it once.
+""".strip(),
+    """
+- the same amount given in two statements;
+- an amount split into parts: a surplus and where it was allocated, a total and its shares;
+- the main identity: assets = liabilities + net assets.
+""".strip(),
+    """
+- the notes against the statements: a note that repeats a line or breaks it down, for each year it gives;
+- a sentence that ties amounts together, such as instalments due so far, a share of a total, or a rate and its result.
+""".strip(),
+)
 
 REVIEW = """
 A financial statement has its amounts hidden and shown as ids such as A12; (A12) is a negative amount. Someone listed
@@ -240,8 +254,16 @@ class AzureModel:
         return answer or Proposal(kind="unverifiable", reading="", reason="the model gave no usable answer")
 
     async def links(self, statement: str) -> list[Link]:
-        answer = await self._ask([{"role": "system", "content": LINKS}, {"role": "user", "content": statement}], Links)
-        return answer.links if answer else []
+        async def look(focus: str) -> list[Link]:
+            messages = [
+                {"role": "system", "content": LINKS.format(focus=focus)},
+                {"role": "user", "content": statement},
+            ]
+            answer = await self._ask(messages, Links, reasoning_effort="low")
+            return answer.links if answer else []
+
+        found = await asyncio.gather(*(look(focus) for focus in FOCUSES))
+        return [link for links in found for link in links]
 
     async def review(self, statement: str, failed: list[Link]) -> dict[int, Review]:
         listed = "\n".join(f"{n}. {x.total} = {x.parts} ({x.reason})" for n, x in enumerate(failed, 1))
@@ -252,9 +274,9 @@ class AzureModel:
         answer = await self._ask(messages, Reviews)
         return {r.number: r for r in answer.reviews} if answer else {}
 
-    async def _ask[T: BaseModel](self, messages: list[dict[str, str]], shape: type[T]) -> T | None:
+    async def _ask[T: BaseModel](self, messages: list[dict[str, str]], shape: type[T], **options: str) -> T | None:
         response = await self.client.chat.completions.parse(
-            model=self.deployment, messages=messages, response_format=shape
+            model=self.deployment, messages=messages, response_format=shape, **options
         )
         self.calls += 1
         self.tokens += response.usage.total_tokens if response.usage else 0
