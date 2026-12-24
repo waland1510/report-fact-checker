@@ -12,7 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .catalog import Catalog
+from .catalog import Catalog, with_digits
 from .compare import Unit, UnitMismatchError, convert, gap, likely_cause, show, supports, supports_within
 from .figures import Figure, find_figures
 from .model import Model, Proposal, Question, Retry
@@ -59,10 +59,11 @@ class Checker:
     async def check(self, text: str) -> Report:
         con = self.catalog.connect(self.data)
         try:
-            figures = find_figures(text, self.catalog.names_with_digits(con))
+            names = self.catalog.names(con)
+            figures = find_figures(text, with_digits(names))
             if len(figures) > self.max_figures:
                 raise ValueError(f"The report has {len(figures)} figures; the limit is {self.max_figures}.")
-            sandbox, gate = Sandbox(con, self.catalog), asyncio.Semaphore(self.concurrency)
+            sandbox, gate = Sandbox(con, self.catalog, names), asyncio.Semaphore(self.concurrency)
             definitions = await self._definitions(text, figures, gate)
 
             async def one(figure: Figure) -> Finding:
@@ -120,6 +121,10 @@ class Checker:
         first = await self._answer(finding, figure, ask, definitions, hidden, sandbox)
         if first.verdict != "contradicted":
             return first
+        fit = await self.model.fit(self.catalog.describe(), ask(definitions | set(first.needs)), first.sql or "")
+        if fit.verdict == "different":
+            reason = f"the data has {first.actual} for something close to it ({first.reading}), but {fit.difference}"
+            return first.model_copy(update={"verdict": "unverifiable", "actual": None, "reason": reason})
         return _confirmed(first, await self._answer(finding, figure, ask, definitions, hidden, sandbox))
 
     async def _answer(
@@ -132,8 +137,8 @@ class Checker:
         sandbox: Sandbox,
     ) -> Finding:
         finding, question, retry, failures = blank.model_copy(), ask(visible), None, 0
-        too_small = None
-        while failures < 2:
+        fallback = None
+        while failures < 3:
             proposal = await self.model.propose(self.catalog.describe(), question, retry)
             finding.attempts += 1
             finding.reading, finding.sql = proposal.reading, proposal.sql
@@ -141,22 +146,23 @@ class Checker:
             if needed and not finding.needs:
                 finding.needs, question, retry = sorted(needed), ask(visible | needed), None
                 continue
-            if proposal.kind != "query" and too_small:
+            if proposal.kind != "query" and fallback:
                 break
             if proposal.kind != "query":
                 finding.reason, finding.sql = proposal.reason, None
                 return finding
             try:
                 self._decide(finding, figure, proposal, sandbox)
-                if finding.verdict != "unverifiable" or failures:
+                problem = _doubtful(finding, figure)
+                if not problem or fallback:
                     return finding
-                too_small = finding.model_copy()
-                raise UnusableQueryError("The sample is too small for this. Use an exact table if one can answer it.")
+                fallback = finding.model_copy()
+                raise UnusableQueryError(problem)
             except (UnusableQueryError, UnitMismatchError) as error:
                 failures += 1
                 finding.reason = f"no usable query: {error}"
                 retry = Retry(proposal, str(error))
-        return too_small.model_copy(update={"attempts": finding.attempts}) if too_small else finding
+        return fallback.model_copy(update={"attempts": finding.attempts}) if fallback else finding
 
     @staticmethod
     def _decide(finding: Finding, figure: Figure, proposal: Proposal, sandbox: Sandbox) -> None:
@@ -193,6 +199,18 @@ class Checker:
         else:
             finding.verdict = "unverifiable"
             finding.reason = f"the sample is too small to tell: it says {show(figure, actual)} ± {show(figure, width)}"
+
+
+def _doubtful(finding: Finding, figure: Figure) -> str | None:
+    """What to ask about a usable result, judged only from the result, so that it says nothing about the claim."""
+    if finding.verdict == "unverifiable":
+        return "The sample is too small for this. Use an exact table if one can answer it."
+    if not figure.signed and (finding.actual or "").startswith("-"):
+        return (
+            "The result is negative, but the figure is written without a sign. "
+            "If the sentence already says that it fell, return the size of the fall as a positive number."
+        )
+    return None
 
 
 def _confirmed(first: Finding, second: Finding) -> Finding:
@@ -281,6 +299,8 @@ def _gives_away(other: Figure, figure: Figure) -> bool:
 
 
 def _expects(figure: Figure) -> str:
+    if figure.signed:
+        return f"a {'percentage' if figure.kind == 'percent' else 'number'} with a sign, negative for a decrease"
     return {
         "number": "a number",
         "percent": "a percentage",

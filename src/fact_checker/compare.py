@@ -66,7 +66,7 @@ def supports(figure: Figure, actual: float | date) -> bool:
         case "under":
             return actual <= claimed
         case "about":
-            return abs(actual - claimed) <= max(slack, claimed * 0.05)
+            return abs(actual - claimed) <= max(slack, abs(claimed) * 0.05)
         case "nearly":
             return claimed * 0.9 <= actual <= claimed + slack
         case "just_over":

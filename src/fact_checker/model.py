@@ -53,6 +53,24 @@ Database:
 """.strip()
 
 
+FIT = """
+A sentence in a report has a hidden figure, shown as [?]. Someone wrote a query to find its true value. Decide whether
+the query measures the very thing the sentence states.
+
+Answer different when it only measures something near it, for example:
+- the sentence is about visitors and the query counts tickets sold;
+- the sentence is about branches open today and the query counts every branch name ever recorded;
+- the sentence is about one place, period or kind and the query covers another;
+- the tables do not record the thing at all, so the query uses a stand-in.
+Answer same when the query computes what the sentence says, even if you would have written it another way, or from a
+sample described as fit for the purpose. Do not judge rounding, style or units: seconds are converted to minutes,
+and fractions to percentages, afterwards. Say in difference what does not match.
+
+Database:
+{schema}
+""".strip()
+
+
 class Role(BaseModel):
     id: str
     role: Literal["finding", "definition"]
@@ -60,6 +78,11 @@ class Role(BaseModel):
 
 class Roles(BaseModel):
     roles: list[Role]
+
+
+class Fit(BaseModel):
+    difference: str
+    verdict: Literal["same", "different"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +113,8 @@ class Retry:
 class Model(Protocol):
     async def definitions(self, passage: str) -> set[str]: ...
 
+    async def fit(self, schema: str, question: Question, sql: str) -> Fit: ...
+
     async def propose(self, schema: str, question: Question, retry: Retry | None = None) -> Proposal: ...
 
 
@@ -110,7 +135,11 @@ class AzureModel:
         from openai import AsyncAzureOpenAI
 
         subscription = os.environ.get("RFC_AZURE_CLI_SUBSCRIPTION")
-        credential = AzureCliCredential(subscription=subscription) if subscription else DefaultAzureCredential()
+        credential = (
+            AzureCliCredential(subscription=subscription, process_timeout=60)
+            if subscription
+            else DefaultAzureCredential(process_timeout=60)
+        )
         tokens = get_bearer_token_provider(credential, "https://cognitiveservices.azure.com/.default")
         client = AsyncAzureOpenAI(
             azure_endpoint=endpoint, azure_ad_token_provider=tokens, api_version="2024-10-21", timeout=90, max_retries=3
@@ -121,6 +150,13 @@ class AzureModel:
         messages = [{"role": "system", "content": ROLES}, {"role": "user", "content": passage}]
         answer = await self._ask(messages, Roles)
         return {role.id.strip("[]") for role in answer.roles if role.role == "definition"} if answer else set()
+
+    async def fit(self, schema: str, question: Question, sql: str) -> Fit:
+        messages = [
+            {"role": "system", "content": FIT.format(schema=schema)},
+            {"role": "user", "content": f"{question.text()}\n\nQuery:\n{sql}"},
+        ]
+        return await self._ask(messages, Fit) or Fit(difference="", verdict="same")
 
     async def propose(self, schema: str, question: Question, retry: Retry | None = None) -> Proposal:
         messages = [

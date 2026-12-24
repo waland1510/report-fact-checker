@@ -46,7 +46,7 @@ async def test_a_figure_with_no_usable_query_is_unverifiable_not_wrong(catalog, 
 
     assert report.findings[0].verdict == "unverifiable"
     assert "does not read any data" in report.findings[0].reason
-    assert report.findings[0].actual is None and len(model.asked) == 2
+    assert report.findings[0].actual is None and len(model.asked) == 3
 
 
 async def test_a_mismatched_unit_is_sent_back(catalog, data):
@@ -76,7 +76,7 @@ async def test_a_very_long_report_is_refused(catalog, data):
 @pytest.mark.parametrize("name", ["year-in-numbers", "stations", "verdun-memo"])
 async def test_the_model_never_sees_a_finding(name, catalog, data):
     case = load_case(ROOT / "evals" / "reports" / f"{name}.md")
-    model = scripted(case, load_golden(ROOT / "evals" / "golden.json"), catalog, data)
+    model = scripted(case, load_golden(ROOT / "evals" / "golden.json"))
     for script in model.answers.values():
         script.insert(0, query("select borough from stations"))
     await Checker(model, catalog, data).check(case.text)
@@ -310,3 +310,40 @@ async def test_a_second_look_at_a_limit_does_not_cast_doubt_on_a_finding(catalog
     report = await Checker(model, catalog, data).check("The top 9 places had 5 trips.")
 
     assert report.findings[1].verdict == "contradicted"
+
+
+async def test_a_query_that_measures_something_else_cannot_contradict(catalog, data):
+    model = ScriptedModel({"F1": [query(VERDUN)]}, misfits={"F1": "the sentence is about crossings of a counter"})
+    report = await Checker(model, catalog, data).check("The counter in Verdun saw 5,000 crossings.")
+
+    assert report.findings[0].verdict == "unverifiable"
+    assert "321,376" in report.findings[0].reason and "crossings of a counter" in report.findings[0].reason
+
+
+FALL = (
+    "select 100.0 * (sum(trips) filter (month(day) = 12) / sum(trips) filter (month(day) = 11) - 1) from daily_borough"
+)
+
+
+@pytest.mark.parametrize(
+    ("claim", "sqls", "verdict", "asked"),
+    [
+        ("Trips changed (-86.5%) in December.", [FALL], "supported", 1),
+        ("Trips changed (+86.5%) in December.", [FALL], "contradicted", 2),
+        ("Trips fell 86.5% in December.", [FALL, FALL.replace("100.0", "-100.0")], "supported", 2),
+        ("Trips rose 86.5% in December.", [FALL], "contradicted", 4),
+    ],
+)
+async def test_the_direction_of_a_change_is_part_of_the_claim(claim, sqls, verdict, asked, catalog, data):
+    report, model = await check(claim, catalog, data, *(query(sql, "percent") for sql in sqls))
+
+    assert (report.findings[0].verdict, len(model.asked)) == (verdict, asked)
+
+
+async def test_an_unknown_name_is_sent_back_with_the_closest_ones(catalog, data):
+    report, model = await check(
+        "Verdun had 321,376 trips.", catalog, data, query(VERDUN.replace("Verdun", "verdun")), query(VERDUN)
+    )
+
+    assert report.findings[0].verdict == "supported"
+    assert "The data has no 'verdun'. The closest names are: Verdun;" in model.asked[1][1].problem

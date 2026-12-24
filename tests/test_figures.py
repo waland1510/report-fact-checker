@@ -35,6 +35,10 @@ def one(text, **kwargs):
         ("Returns are seven times faster.", "multiple", 7, None),
         ("A ten-minute ride.", "duration", 10, "minutes"),
         ("Up five per cent.", "percent", 5, None),
+        ("Gasoline (-9.4%) fell.", "percent", -9.4, None),
+        ("Gasoline (\u22129.4%) fell.", "percent", -9.4, None),
+        ("Growth (+418,634) slowed.", "number", 418634, None),
+        ("Purchases (+$34.0 billion) rose.", "number", 34e9, None),
     ],
 )
 def test_figures_are_found_and_read(text, kind, value, unit):
@@ -71,6 +75,7 @@ def test_a_month_and_a_year_are_not_a_day():
         "The 1st and 2nd stations.",
         "Model F1 was used.",
         "No one figure here, someone said.",
+        "COVID-19 and table 18-10-0259-01.",
     ],
 )
 def test_what_is_not_a_figure(text):

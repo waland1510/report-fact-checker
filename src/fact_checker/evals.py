@@ -1,6 +1,7 @@
 """Reports with known errors. Each figure is marked {{text|verdict|key|known error}}; the checker sees plain text.
 
-Where more than one verdict is right, the mark lists them: supported/unverifiable.
+Where more than one verdict is right, the mark lists them: supported/unverifiable. A first line such as
+<!-- data: data/cpi --> names the data folder; without one it is data/bixi.
 """
 
 from __future__ import annotations
@@ -10,12 +11,14 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .catalog import Catalog
+from .catalog import Catalog, with_digits
 from .checker import Checker, Finding, Report
 from .fake import ScriptedModel
 from .figures import find_figures
 from .model import Model, Proposal
 
+ROOT = Path(__file__).resolve().parents[2]
+_DATA = re.compile(r"<!-- data: (\S+) -->\n")
 _MARK = re.compile(r"\{\{(?P<text>[^{}|]+)\|(?P<verdict>[\w/]+)\|(?P<key>\w+)(?:\|(?P<planted>[^{}|]+))?\}\}")
 
 
@@ -32,6 +35,7 @@ class Case:
     name: str
     text: str
     expected: list[Expected]
+    data: Path = ROOT / "data" / "bixi"
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,8 +66,11 @@ class Score:
 
 def load_case(path: Path) -> Case:
     source = path.read_text()
+    data = {}
+    if named := _DATA.match(source):
+        source, data = source[named.end() :], {"data": ROOT / named[1]}
     expected = [Expected(m["key"], m["text"], m["verdict"], m["planted"]) for m in _MARK.finditer(source)]
-    return Case(path.stem, _MARK.sub(lambda m: m["text"], source), expected)
+    return Case(path.stem, _MARK.sub(lambda m: m["text"], source), expected, **data)
 
 
 def grade(case: Case, report: Report) -> list[Graded]:
@@ -128,13 +135,14 @@ def to_markdown(model: str, rounds: dict[str, list[list[Graded]]]) -> str:
     return "\n".join(lines) + "\n"
 
 
-async def run(case: Case, model: Model, catalog: Catalog, data: Path) -> list[Graded]:
-    return grade(case, await Checker(model, catalog, data).check(case.text))
+async def run(case: Case, model: Model) -> list[Graded]:
+    return grade(case, await Checker(model, Catalog.load(case.data), case.data).check(case.text))
 
 
-def scripted(case: Case, golden: dict[str, Proposal | None], catalog: Catalog, data: Path) -> ScriptedModel:
-    con = catalog.connect(data)
-    figures = [f for f in find_figures(case.text, catalog.names_with_digits(con)) if f.kind != "year"]
+def scripted(case: Case, golden: dict[str, Proposal | None]) -> ScriptedModel:
+    catalog = Catalog.load(case.data)
+    con = catalog.connect(case.data)
+    figures = [f for f in find_figures(case.text, with_digits(catalog.names(con))) if f.kind != "year"]
     con.close()
     answers = {f.id: golden[e.key] for f, e in zip(figures, case.expected, strict=True)}
     return ScriptedModel({i: [a] for i, a in answers.items() if a}, {i for i, a in answers.items() if a is None})

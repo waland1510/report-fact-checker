@@ -40,16 +40,17 @@ class Catalog(BaseModel):
         con.execute("set lock_configuration = true")
         return con
 
-    def names_with_digits(self, con: duckdb.DuckDBPyConnection) -> frozenset[str]:
-        names: set[str] = set()
+    def names(self, con: duckdb.DuckDBPyConnection) -> dict[str, set[str]]:
+        """Every value of every text column, by column name."""
+        names: dict[str, set[str]] = {}
         for table in self.tables:
             for column, kind in con.execute(
                 "select column_name, data_type from information_schema.columns where table_name = ?", [table.name]
             ).fetchall():
                 if kind == "VARCHAR":
-                    query = f'select distinct "{column}" from {table.name} where regexp_matches("{column}", \'[0-9]\')'
-                    names |= {row[0] for row in con.execute(query).fetchall()}
-        return frozenset(n for n in names if any(c.isalpha() for c in n))
+                    values = con.execute(f'select distinct "{column}" from {table.name}').fetchall()
+                    names.setdefault(column, set()).update(value for (value,) in values if value is not None)
+        return names
 
     def describe(self) -> str:
         lines: list[str] = []
@@ -57,3 +58,8 @@ class Catalog(BaseModel):
             lines.append(f"table {table.name}: {table.description}")
             lines += [f"  {column}: {meaning}" for column, meaning in table.columns.items()]
         return "\n".join(lines)
+
+
+def with_digits(names: dict[str, set[str]]) -> frozenset[str]:
+    values = {value for column in names.values() for value in column}
+    return frozenset(v for v in values if any(c.isdigit() for c in v) and any(c.isalpha() for c in v))

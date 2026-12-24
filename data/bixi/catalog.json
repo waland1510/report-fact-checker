@@ -16,7 +16,7 @@
     {
       "name": "stations",
       "file": "stations.parquet",
-      "description": "One row per station name, with its borough, coordinates and exact 2025 departures. A station that was moved or renamed has a row for each name, so there are more rows than stations open at any one time.",
+      "description": "One row per station name that had departures in 2025, with its borough, coordinates and exact 2025 departures. A station that was moved or renamed has a row for each name, so there are more rows than stations open at any one time.",
       "columns": {
         "station": "text",
         "borough": "text",

@@ -1,0 +1,15 @@
+{
+  "tables": [
+    {
+      "name": "cpi",
+      "file": "cpi.parquet",
+      "description": "Statistics Canada's Consumer Price Index by month, from January 2019 to December 2025, for Canada and each province. Not seasonally adjusted. Prices themselves are not recorded, only the index. A year-over-year change compares a month with the same month a year earlier, and a monthly change with the month before: 100 * (later / earlier - 1).",
+      "columns": {
+        "month": "date, first day of the month",
+        "geography": "text: Canada or a province",
+        "product": "text: a product or group, such as All-items, Gasoline or Food purchased from stores. Some names end with their base period, such as Cellular services (2017=100)",
+        "index_value": "double, usually 100 in 2002"
+      }
+    }
+  ]
+}

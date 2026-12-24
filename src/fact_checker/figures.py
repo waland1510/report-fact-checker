@@ -35,8 +35,8 @@ _TIME = re.compile(
     r"\b(?P<h>\d{1,2})(?::(?P<min>\d{2}))?(?:\s?(?P<half>[ap])\.?m\b\.?|(?<=:\d\d)(?!\w))", re.IGNORECASE
 )
 _NUMBER = re.compile(
-    r"(?<![\w.,])(?P<int>\d{1,3}(?:,\d{3})+|\d+)(?:\.(?P<dec>\d+))?"
-    r"(?:\s?(?P<scale>thousand|million|billion)\b|(?P<short>k|M|bn)\b)?(?![\w])"
+    r"(?<![\w.,])(?<!\w-)(?:(?P<sign>(?<!\w)[+\u2212-])\$?)?(?P<int>\d{1,3}(?:,\d{3})+|\d+)(?:\.(?P<dec>\d+))?"
+    r"(?:\s?(?P<scale>thousand|million|billion)\b|(?P<short>k|M|bn)\b)?(?![\w]|-\d)"
 )
 _UNIT_AFTER = re.compile(
     r"\s?(?:(?P<pct>%|per\s?cent\b)|(?P<times>times\b|x\b)|-?(?P<unit>second|minute|min|hour)s?\b)", re.I
@@ -82,6 +82,7 @@ class Figure:
     step: float = 0.0
     unit: str | None = None
     qualifier: Qualifier = "exact"
+    signed: bool = False
     month_day: tuple[int, int] | None = None
     year: int | None = None
 
@@ -138,7 +139,9 @@ def _number(m: re.Match[str], report: str) -> dict[str, object]:
     kind, unit = _kind(report, m.end())
     if kind == "number" and re.fullmatch(r"(?:19|20)\d{2}", m.group(0)):
         kind = "year"
-    return {"kind": kind, "value": value, "unit": unit, "step": _rounding(digits, decimals, scale, value)}
+    step = _rounding(digits, decimals, scale, value)
+    value = -value if m["sign"] in ("-", "\u2212") else value
+    return {"kind": kind, "value": value, "unit": unit, "step": step, "signed": bool(m["sign"])}
 
 
 def _spelled(m: re.Match[str], report: str) -> dict[str, object]:

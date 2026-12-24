@@ -14,5 +14,4 @@ a table looks related. It compared 1,080 stations open with 1,295 station names 
 boroughs, crossings of a bicycle counter with BIXI departures nearby, and the "30" that ends a press release with all
 trips of 2025. Two blind queries do not help, because both make the same stretch.
 
-The next step is to ask, before calling a figure wrong, whether the query measures what the sentence is about, without
-showing either value. These articles are now used up, so measuring that takes new ones.
+ADR 6 is the answer to this.

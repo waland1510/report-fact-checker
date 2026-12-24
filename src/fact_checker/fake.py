@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .model import Proposal, Question, Retry
+from .model import Fit, Proposal, Question, Retry
 
 
 @dataclass(slots=True)
 class ScriptedModel:
     answers: dict[str, list[Proposal]]
     defining: set[str] = field(default_factory=set)
+    misfits: dict[str, str] = field(default_factory=dict)
     read: list[str] = field(default_factory=list)
     asked: list[tuple[Question, Retry | None]] = field(default_factory=list)
     calls: int = 0
@@ -20,6 +21,11 @@ class ScriptedModel:
         self.calls += 1
         self.read.append(passage)
         return {i for i in self.defining if f"[{i}]" in passage}
+
+    async def fit(self, schema: str, question: Question, sql: str) -> Fit:
+        self.calls += 1
+        difference = self.misfits.get(question.figure_id)
+        return Fit(difference=difference or "", verdict="different" if difference else "same")
 
     async def propose(self, schema: str, question: Question, retry: Retry | None = None) -> Proposal:
         self.calls += 1

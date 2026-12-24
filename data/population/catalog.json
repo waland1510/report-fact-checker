@@ -1,0 +1,47 @@
+{
+  "tables": [
+    {
+      "name": "population",
+      "file": "population.parquet",
+      "description": "Statistics Canada's estimate of the population on the first day of each quarter, since 1946, as revised up to December 2026. Growth over a quarter is the next quarter's first day minus this one's.",
+      "columns": {
+        "day": "date, first day of the quarter: January 1, April 1, July 1 or October 1",
+        "geography": "text: Canada, a province or a territory",
+        "people": "integer"
+      }
+    },
+    {
+      "name": "international_migration",
+      "file": "international_migration.parquet",
+      "description": "People who moved between Canada and other countries during each quarter, by component. Moves between provinces are not recorded.",
+      "columns": {
+        "quarter_start": "date, first day of the quarter: January 1, April 1, July 1 or October 1",
+        "geography": "text",
+        "component": "text: Immigrants, Emigrants, Returning emigrants, Net temporary emigration, Net emigration, Net non-permanent residents, or Non-permanent residents, inflows or outflows",
+        "people": "integer"
+      }
+    },
+    {
+      "name": "vital_events",
+      "file": "vital_events.parquet",
+      "description": "Births, deaths and marriages during each quarter. Natural increase is births minus deaths.",
+      "columns": {
+        "quarter_start": "date, first day of the quarter: January 1, April 1, July 1 or October 1",
+        "geography": "text",
+        "component": "text: Births, Deaths or Marriages",
+        "people": "integer"
+      }
+    },
+    {
+      "name": "non_permanent_residents",
+      "file": "non_permanent_residents.parquet",
+      "description": "Non-permanent residents present on the first day of each quarter since July 1, 2021, by type of permit or claim.",
+      "columns": {
+        "day": "date, first day of the quarter: January 1, April 1, July 1 or October 1",
+        "geography": "text",
+        "type": "text, such as Total, non-permanent residents or Study permit holders only",
+        "people": "integer"
+      }
+    }
+  ]
+}

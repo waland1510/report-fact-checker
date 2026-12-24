@@ -15,9 +15,8 @@ from pathlib import Path
 from . import evals, render
 from .catalog import Catalog
 from .checker import Checker
+from .evals import ROOT
 from .model import AzureModel
-
-ROOT = Path(__file__).resolve().parents[2]
 
 
 async def check(args: argparse.Namespace) -> int:
@@ -34,18 +33,14 @@ async def check(args: argparse.Namespace) -> int:
 
 async def run_evals(args: argparse.Namespace) -> int:
     azure = os.environ.get("RFC_MODE") == "azure"
-    data, folder = ROOT / "data" / "bixi", ROOT / "evals"
-    catalog, golden = Catalog.load(data), evals.load_golden(folder / "golden.json")
+    folder = ROOT / "evals"
+    golden = evals.load_golden(folder / "golden.json")
     paths = sorted((args.folder or folder / "reports").glob("*.md"))
     cases = [evals.load_case(p) for p in paths if args.report in (None, p.stem)]
     if not cases:
         raise ValueError("no reports found")
     shared = AzureModel.from_env() if azure else None
-    jobs = [
-        evals.run(case, shared or evals.scripted(case, golden, catalog, data), catalog, data)
-        for case in cases
-        for _ in range(args.rounds)
-    ]
+    jobs = [evals.run(case, shared or evals.scripted(case, golden)) for case in cases for _ in range(args.rounds)]
     graded = await asyncio.gather(*jobs)
     rounds = {case.name: graded[i * args.rounds : (i + 1) * args.rounds] for i, case in enumerate(cases)}
     text = evals.to_markdown(shared.deployment if shared else "scripted fake", rounds)
@@ -70,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     e = commands.add_parser("evals", help="check the reports with known errors")
     e.add_argument("--rounds", type=int, default=1)
     e.add_argument("--report", help="run one report by name, without writing the results file")
-    e.add_argument("--folder", type=Path, help="marked reports kept elsewhere; needs RFC_MODE=azure")
+    e.add_argument("--folder", type=Path, help="marked reports other than evals/reports")
     args = parser.parse_args(argv)
     try:
         return asyncio.run(check(args) if args.command == "check" else run_evals(args))

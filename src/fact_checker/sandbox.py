@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import re
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
+from difflib import SequenceMatcher
 from statistics import stdev
 from typing import Any
 
@@ -48,12 +49,14 @@ class Value:
 class Sandbox:
     con: duckdb.DuckDBPyConnection
     catalog: Catalog
+    names: dict[str, set[str]] = field(default_factory=dict)
     timeout_s: float = 10.0
 
     def value(self, sql: str) -> Value:
         tree = self._parse(sql)
         tables = self._tables(tree)
         self._reject_averaged_averages(tree)
+        self._reject_unknown_names(tree)
         rows, columns = self._run(tree.sql(dialect="duckdb"))
         if len(rows) != 1 or columns != 1:
             shape = f"{'more than one row' if len(rows) > 1 else f'{len(rows)} row(s)'} and {columns} column(s)"
@@ -124,6 +127,15 @@ class Sandbox:
                         "Follow its description to combine rows."
                     )
 
+    def _reject_unknown_names(self, tree: exp.Expression) -> None:
+        for node in tree.find_all(exp.EQ, exp.In):
+            sides = [node.this, *node.expressions, node.args.get("expression")]
+            column = next((self.names.get(s.name.lower()) for s in sides if isinstance(s, exp.Column)), None)
+            for side in sides:
+                if column and isinstance(side, exp.Literal) and side.is_string and side.name not in column:
+                    closest = "; ".join(_closest(side.name, column))
+                    raise UnusableQueryError(f"The data has no {side.name!r}. The closest names are: {closest}.")
+
     def _run(self, sql: str) -> tuple[list[tuple], int]:
         timer = threading.Timer(self.timeout_s, self.con.interrupt)
         timer.start()
@@ -136,6 +148,16 @@ class Sandbox:
             raise UnusableQueryError(f"The query failed: {error}") from error
         finally:
             timer.cancel()
+
+
+def _closest(name: str, values: set[str], count: int = 8) -> list[str]:
+    words = set(re.findall(r"\w{3,}", name.lower()))
+
+    def score(value: str) -> float:
+        shared = len(words & set(re.findall(r"\w{3,}", value.lower()))) / max(len(words), 1)
+        return shared + SequenceMatcher(None, name.lower(), value.lower()).ratio()
+
+    return sorted(values, key=lambda v: (-score(v), v))[:count]
 
 
 def _is_number(raw: Any) -> bool:
