@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .model import Fit, Proposal, Question, Retry
+from .model import Fit, Link, Proposal, Question, Retry, Review
 
 
 @dataclass(slots=True)
@@ -35,3 +35,20 @@ class ScriptedModel:
         if not script:
             return Proposal(kind="unverifiable", reading="", reason="the scripted model has no answer for this figure")
         return script[min(turn, len(script) - 1)]
+
+
+@dataclass(slots=True)
+class ScriptedReader:
+    proposed: list[Link]
+    reviews: list[dict[int, Review]] = field(default_factory=list)
+    read: list[str] = field(default_factory=list)
+    failed: list[list[Link]] = field(default_factory=list)
+
+    async def links(self, statement: str) -> list[Link]:
+        self.read.append(statement)
+        return self.proposed
+
+    async def review(self, statement: str, failed: list[Link]) -> dict[int, Review]:
+        self.read.append(statement)
+        self.failed.append(failed)
+        return self.reviews[len(self.failed) - 1] if len(self.failed) <= len(self.reviews) else {}

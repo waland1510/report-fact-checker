@@ -46,6 +46,29 @@ Details: [these documents](evals/results/new-documents-20261223.md),
 [the earlier articles](evals/results/real-articles-20261223.md), [test reports](evals/results/azure-20261223.md), and
 what they showed in ADRs [5](docs/adr/0005-real-articles.md) and [6](docs/adr/0006-does-the-query-fit.md).
 
+## Does a financial statement agree with itself?
+
+A financial statement has no database behind it, but its numbers have to agree with each other.
+`python -m fact_checker agree statement.pdf` checks that in two steps:
+
+1. **Sums, in code only.** It reads the tables, works out which rows and columns are totals, and checks each one. A sum
+   counts as a rule once it works in one year, so it can fail in the other.
+2. **Links between statements and notes.** The model sees the document with every amount hidden and says what must be
+   equal, such as a surplus and where it was allocated. Code does the maths. What does not agree goes back to the model
+   once or twice, still without amounts, to correct, drop or confirm.
+
+It says "unexplained", not "wrong": there may be a good reason that the document does not give.
+
+- **The sums can be relied on.** On three published statements that the code had never been tried on, it found 273 sums
+  and raised no false alarm. If one amount in them were mistyped, the sums would notice 93% of the time.
+- **The links cannot, yet.** On five published statements they gave one real finding, a note and a balance sheet with
+  different figures for the same thing, and 8 false alarms. The faults behind those are fixed, but the links have not
+  been measured on new documents since. They also vary from run to run.
+
+An example: [a fictional condo's statements](evals/statements/jardins-plateau-2024.txt) and
+[the result](examples/jardins-plateau-2024.agrees.md). Details: [results](evals/results/statements-20261223.md) and
+[ADR 7](docs/adr/0007-does-it-agree-with-itself.md).
+
 ## Run it
 
 ```bash
@@ -66,6 +89,9 @@ figures takes about 60 model calls and 75,000 tokens; the population release, wi
 code is 1 if anything is contradicted and 2 on an error. `RFC_MODE=azure` runs the evals on the real model, and `evals
 --folder` runs marked reports you keep elsewhere.
 
+To check a financial statement, `--totals-only` needs no model. Reading a PDF needs `pip install -e ".[pdf]"`; a scan
+will not work.
+
 To use your own data, make a folder with Parquet or CSV files and a `catalog.json` like
 [this one](data/bixi/catalog.json), then pass `--data`. The descriptions matter: they are all the model knows about what
 the tables do and do not record.
@@ -79,3 +105,4 @@ the tables do and do not record.
 - **An error outside the figure**, such as a right number on the wrong day.
 - **Claims without a figure**, such as "Verdun grew fastest". They are listed as not checked.
 - **Languages other than English**, and formats other than plain text and Markdown.
+- **In a financial statement**: an amount given only once, rules about dates, and anything another document would show.

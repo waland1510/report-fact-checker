@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+import re
+
+from .agree import Agreement
 from .checker import Finding, Report
+from .planted import Planted
+from .statement import Amount
+from .totals import Check
 
 _TITLES = {
     "contradicted": "Contradicted",
@@ -24,6 +30,70 @@ def to_markdown(report: Report, title: str) -> str:
     if report.not_checked:
         lines += ["", "## Sentences with no figure, not checked", ""] + [f"- {s}" for s in report.not_checked]
     return "\n".join(lines) + "\n"
+
+
+def agreement_to_markdown(found: Agreement, title: str, planted: list[Planted] | None = None) -> str:
+    sums = [c for c in found.gaps if c.kind != "link"]
+    links = [c for c in found.gaps if c.kind == "link"]
+    unsure = [c for c in found.doubtful if not c.holds]
+    held = sum(c.holds for c in found.checks)
+    counts = f"{held} checks agree · {len(sums)} sums that do not · {len(links)} unexplained · {len(unsure)} to look at"
+    lines = [f"# Does it agree with itself? {title}", "", counts]
+    for heading, note, checks in (
+        ("Sums that do not add up", "The same sum works in another column or row.", sums),
+        (
+            "Unexplained",
+            "By the labels and notes these are equal, and nothing in the document says why not.",
+            links,
+        ),
+        ("To look at", "These would normally be equal, but there may be a good reason why they are not.", unsure),
+    ):
+        if checks:
+            lines += ["", f"## {heading}", "", note, ""] + [line for c in checks for line in _gap(c, found)]
+    if found.dropped:
+        lines += [
+            "",
+            "## Set aside",
+            "",
+            "Not equal, but the model saw no firm reason in the document why they should be.",
+            "",
+        ]
+        lines += [
+            f"- {_name(c.total)}: {_money(c.total.value)}, against {_money(c.computed)}. {_with_values(why, found)}"
+            for c, why in found.dropped
+        ]
+    if planted:
+        caught = sum(p.caught for p in planted)
+        lines += ["", f"If one amount were mistyped, this would notice {caught} times out of {len(planted)}."]
+    if found.uncovered:
+        lines += ["", "## Amounts no check touches", ""] + [f"- {_name(a)}: {_money(a.value)}" for a in found.uncovered]
+    return "\n".join(lines) + "\n"
+
+
+def _gap(c: Check, found: Agreement) -> list[str]:
+    parts = " ".join(f"{'-' if s < 0 else '+'} {_money(p.value)} ({_name(p)})" for s, p in c.parts).removeprefix("+ ")
+    stated, computed = _money(c.total.value), _money(c.computed)
+    lines = [f"- **{_name(c.total)}** is {stated}, not {computed}: a difference of {_money(c.difference)}."]
+    if c.formula and re.search(r"[*/]", c.formula):
+        parts = _with_values(c.formula, found) + ", from " + "; ".join(_name(p) for _, p in c.parts)
+    lines.append(f"  - {parts}")
+    if c.reason:
+        lines.append(f"  - {_with_values(c.reason, found)}")
+    return lines
+
+
+def _with_values(text: str, found: Agreement) -> str:
+    amounts = found.statement.amounts
+    return re.sub(r"\bA\d+\b", lambda m: _money(amounts[m[0]].value) if m[0] in amounts else m[0], text)
+
+
+def _name(a: Amount) -> str:
+    label = a.label if len(a.label) <= 90 else "…" + a.label[-90:]
+    return f"{label or 'unlabelled total'}{f', {a.column}' if a.column else ''}"
+
+
+def _money(value: float) -> str:
+    return f"{value:,.0f}" if value == round(value) else f"{value:,.2f}"
 
 
 def _lines(f: Finding) -> list[str]:

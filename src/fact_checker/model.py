@@ -71,6 +71,42 @@ Database:
 """.strip()
 
 
+LINKS = """
+You help check that a financial statement agrees with itself. Every amount is hidden and shown as an id such as A12.
+(A12) in brackets is a negative amount. Write the relations that must hold between the amounts: code does the maths.
+
+Look for:
+- the same amount given twice: in two statements, or in a statement and a note;
+- a balance that carries over: opening balance + what was added - what was used = closing balance, for each fund, for
+  cash and for net assets. The closing balance of one year is the opening balance of the next;
+- an amount split into parts: a surplus and where it was allocated, a note that breaks down a line;
+- a sentence in a note that ties amounts together, such as instalments, or a share of a total;
+- the main identity: assets = liabilities + net assets.
+Skip plain sums of the rows of one table, unless the total comes first. They are checked already.
+
+Write each relation as total = parts. total is one id. parts is arithmetic on ids with + - * / and brackets, and whole
+numbers up to 100 when the text states them. An id in brackets in the text is already negative, so add it: A7 + A8.
+Give one relation per year or column. In reason, say in a few words why it must hold. Include a relation when the
+document says it must hold, even if you suspect that it will not.
+""".strip()
+
+REVIEW = """
+A financial statement has its amounts hidden and shown as ids such as A12; (A12) is a negative amount. Someone listed
+relations that ought to hold between them. Code tested these, and they do not hold. For each one, look up every id again
+in the document: its row, its year or column, its statement or note. Then choose:
+- correct: the relation has a mistake that you can fix, such as an id from the wrong row, year or column, or an item
+  that the document shows and the relation leaves out. Write the whole relation again in total and parts. Code will
+  test it.
+- drop: the document gives no firm reason why these should be equal. They are only related, they cover different things,
+  or items that the document does not show would normally lie between them.
+- stands: every id is the right one, the document's own labels or notes say these are equal, and nothing in it accounts
+  for a difference. A reader would want an explanation. This includes a fund, cash or net assets whose opening balance
+  and the year's additions do not lead to the closing balance, when the document shows no use or transfer that could
+  explain it. If it shows one, answer correct and add it.
+Do not defend a relation because it sounds like good accounting: go by this document. Say why in reason.
+""".strip()
+
+
 class Role(BaseModel):
     id: str
     role: Literal["finding", "definition"]
@@ -83,6 +119,28 @@ class Roles(BaseModel):
 class Fit(BaseModel):
     difference: str
     verdict: Literal["same", "different"]
+
+
+class Link(BaseModel):
+    total: str
+    parts: str
+    reason: str
+
+
+class Links(BaseModel):
+    links: list[Link]
+
+
+class Review(BaseModel):
+    number: int
+    reason: str
+    verdict: Literal["correct", "drop", "stands"]
+    total: str | None = None
+    parts: str | None = None
+
+
+class Reviews(BaseModel):
+    reviews: list[Review]
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +176,12 @@ class Model(Protocol):
     async def propose(self, schema: str, question: Question, retry: Retry | None = None) -> Proposal: ...
 
 
+class Reader(Protocol):
+    async def links(self, statement: str) -> list[Link]: ...
+
+    async def review(self, statement: str, failed: list[Link]) -> dict[int, Review]: ...
+
+
 @dataclass(slots=True)
 class AzureModel:
     client: object
@@ -142,7 +206,11 @@ class AzureModel:
         )
         tokens = get_bearer_token_provider(credential, "https://cognitiveservices.azure.com/.default")
         client = AsyncAzureOpenAI(
-            azure_endpoint=endpoint, azure_ad_token_provider=tokens, api_version="2024-10-21", timeout=90, max_retries=3
+            azure_endpoint=endpoint,
+            azure_ad_token_provider=tokens,
+            api_version="2024-10-21",
+            timeout=240,
+            max_retries=3,
         )
         return cls(client, deployment)
 
@@ -170,6 +238,19 @@ class AzureModel:
             ]
         answer = await self._ask(messages, Proposal)
         return answer or Proposal(kind="unverifiable", reading="", reason="the model gave no usable answer")
+
+    async def links(self, statement: str) -> list[Link]:
+        answer = await self._ask([{"role": "system", "content": LINKS}, {"role": "user", "content": statement}], Links)
+        return answer.links if answer else []
+
+    async def review(self, statement: str, failed: list[Link]) -> dict[int, Review]:
+        listed = "\n".join(f"{n}. {x.total} = {x.parts} ({x.reason})" for n, x in enumerate(failed, 1))
+        messages = [
+            {"role": "system", "content": REVIEW},
+            {"role": "user", "content": f"{statement}\n\nRelations that do not hold:\n{listed}"},
+        ]
+        answer = await self._ask(messages, Reviews)
+        return {r.number: r for r in answer.reviews} if answer else {}
 
     async def _ask[T: BaseModel](self, messages: list[dict[str, str]], shape: type[T]) -> T | None:
         response = await self.client.chat.completions.parse(

@@ -1,6 +1,7 @@
 """CLI.
 
-`python -m fact_checker check report.md [--data data/bixi]` and `python -m fact_checker evals [--rounds 3]`.
+`python -m fact_checker check report.md [--data data/bixi]`, `python -m fact_checker agree statement.pdf` and
+`python -m fact_checker evals [--rounds 3]`.
 """
 
 from __future__ import annotations
@@ -12,11 +13,14 @@ import sys
 import time
 from pathlib import Path
 
-from . import evals, render
+from . import evals, pdf, render
+from .agree import agree
 from .catalog import Catalog
 from .checker import Checker
 from .evals import ROOT
 from .model import AzureModel
+from .planted import plant
+from .statement import read
 
 
 async def check(args: argparse.Namespace) -> int:
@@ -29,6 +33,23 @@ async def check(args: argparse.Namespace) -> int:
         print(text)
     print(f"{model.calls} model calls, {model.tokens:,} tokens", file=sys.stderr)
     return 1 if report.count("contradicted") else 0
+
+
+async def run_agree(args: argparse.Namespace) -> int:
+    text = pdf.to_text(args.statement) if args.statement.suffix.lower() == ".pdf" else args.statement.read_text()
+    statement = read(text)
+    if not statement.tables:
+        raise ValueError("no table of amounts found; is it a scan, or text without its columns?")
+    model = None if args.totals_only else AzureModel.from_env()
+    found = await agree(statement, model)
+    report = render.agreement_to_markdown(found, args.statement.name, plant(found))
+    if args.out:
+        args.out.write_text(report)
+    else:
+        print(report)
+    if model:
+        print(f"{model.calls} model calls, {model.tokens:,} tokens", file=sys.stderr)
+    return 1 if found.gaps else 0
 
 
 async def run_evals(args: argparse.Namespace) -> int:
@@ -62,13 +83,17 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--data", type=Path, default=ROOT / "data" / "bixi")
     c.add_argument("--json", action="store_true")
     c.add_argument("--out", type=Path)
+    a = commands.add_parser("agree", help="check that a financial statement agrees with itself")
+    a.add_argument("statement", type=Path, help="a PDF, or text that keeps its columns")
+    a.add_argument("--totals-only", action="store_true", help="check the sums in the tables, without a model")
+    a.add_argument("--out", type=Path)
     e = commands.add_parser("evals", help="check the reports with known errors")
     e.add_argument("--rounds", type=int, default=1)
     e.add_argument("--report", help="run one report by name, without writing the results file")
     e.add_argument("--folder", type=Path, help="marked reports other than evals/reports")
     args = parser.parse_args(argv)
     try:
-        return asyncio.run(check(args) if args.command == "check" else run_evals(args))
+        return asyncio.run({"check": check, "agree": run_agree, "evals": run_evals}[args.command](args))
     except (OSError, RuntimeError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
