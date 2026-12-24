@@ -1,5 +1,7 @@
 # Report fact-checker
 
+[![ci](https://github.com/waland1510/report-fact-checker/actions/workflows/ci.yml/badge.svg)](https://github.com/waland1510/report-fact-checker/actions/workflows/ci.yml)
+
 Give it a written report and a database. It marks every figure in the report as **supported**, **contradicted** (with
 the value from the data) or **could not be checked**.
 
@@ -108,3 +110,9 @@ the tables do and do not record.
 - **Claims without a figure**, such as "Verdun grew fastest". They are listed as not checked.
 - **Languages other than English**, and formats other than plain text and Markdown.
 - **In a financial statement**: an amount given only once, rules about dates, and anything another document would show.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The data and the two Statistics Canada releases are not: they come from
+BIXI Montréal and Statistics Canada and keep their own terms. See [data/README.md](data/README.md) and
+[evals/releases/README.txt](evals/releases/README.txt).
