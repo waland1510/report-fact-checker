@@ -1,0 +1,44 @@
+{
+  "tables": [
+    {
+      "name": "daily_borough",
+      "file": "daily_borough.parquet",
+      "description": "Exact trip counts per day and start borough for all of 2025, from every completed trip. Use it for counts, shares and dates.",
+      "columns": {
+        "day": "date, Montréal local",
+        "borough": "text, start borough",
+        "trips": "integer",
+        "avg_duration_s": "integer seconds for that day and borough; combine rows with sum(avg_duration_s * trips) / sum(trips)",
+        "median_duration_s": "integer seconds for that day and borough; cannot be combined, use trips instead"
+      },
+      "pre_averaged": ["avg_duration_s", "median_duration_s"]
+    },
+    {
+      "name": "stations",
+      "file": "stations.parquet",
+      "description": "One row per start station, with its borough, coordinates and exact 2025 departures.",
+      "columns": {
+        "station": "text",
+        "borough": "text",
+        "lat": "double",
+        "lon": "double",
+        "departures_2025": "integer"
+      }
+    },
+    {
+      "name": "trips",
+      "file": "trips_sample.parquet",
+      "sample": true,
+      "description": "A random sample of 200,000 of the 14.2 million completed trips of 2025. Use it for medians, percentages, hours of the day and where trips end, never for total counts.",
+      "columns": {
+        "start_station": "text",
+        "start_borough": "text",
+        "end_station": "text",
+        "end_borough": "text",
+        "started_at": "timestamp, Montréal local",
+        "ended_at": "timestamp, Montréal local",
+        "duration_s": "integer seconds"
+      }
+    }
+  ]
+}

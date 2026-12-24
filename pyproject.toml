@@ -1,0 +1,33 @@
+[project]
+name = "report-fact-checker"
+version = "0.1.0"
+description = "Checks every number in a written report against a database: the model writes the query blind, code decides the verdict"
+requires-python = ">=3.12"
+dependencies = [
+  "duckdb==1.5.6",
+  "sqlglot==30.23.0",
+  "pydantic==2.14.1",
+  "openai==3.35.1",
+  "azure-identity==1.26.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.1.1", "pytest-asyncio>=0.24", "ruff>=0.6"]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "N", "SIM", "RUF"]
