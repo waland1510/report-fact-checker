@@ -60,10 +60,9 @@ class Checker:
     max_figures: int = 200
 
     async def check(self, text: str) -> Report:
+        then = self.catalog.connect(self.data, self.published) if self.published else None
         con = self.catalog.connect(self.data)
-        then = None
         try:
-            then = self.catalog.connect(self.data, self.published) if self.published else None
             names = self.catalog.names(con)
             figures = find_figures(text, with_digits(names))
             if len(figures) > self.max_figures:
@@ -115,6 +114,9 @@ class Checker:
         finding = Finding(id=figure.id, figure=figure.text, sentence=_sentence(text, figure), verdict="unverifiable")
         if figure.kind == "year":
             finding.verdict, finding.reason = "context", "a year, read as the period the text is about"
+            return finding
+        if self.published and figure.kind == "date" and supports(figure, self.published):
+            finding.verdict, finding.reason = "context", "the day the report was published"
             return finding
         if figure.id in definitions:
             finding.verdict, finding.reason = "context", "says what another figure is about"
@@ -234,9 +236,11 @@ class Checker:
 
 
 def _doubtful(finding: Finding, figure: Figure) -> str | None:
-    """What to ask about a usable result, judged only from the result, so that it says nothing about the claim."""
+    """What to ask about a usable result. At most this tells the model that the figure is not 0 or not negative."""
     if finding.verdict == "unverifiable":
         return "The sample is too small for this. Use an exact table if one can answer it."
+    if finding.verdict == "contradicted" and figure.kind == "number" and "0" in (finding.actual, finding.as_published):
+        return "The result is 0. Check that every filter and join matches rows in the data."
     shown = (finding.actual or "", finding.as_published or "")
     if finding.verdict != "revised" and not figure.signed and any(value.startswith("-") for value in shown):
         return (
@@ -264,7 +268,7 @@ def _of_its_day(finding: Finding) -> str | None:
 
 def _doubted(finding: Finding, doubt: str) -> Finding:
     """The verdict on a figure that may only be a limit: it can be supported, but only a person can call it wrong."""
-    if finding.verdict in ("supported", "revised"):
+    if finding.verdict in ("supported", "revised", "context"):
         return finding
     if finding.verdict == "unverifiable":
         return finding.model_copy(update={"verdict": "context", "reason": "says what another figure is about"})

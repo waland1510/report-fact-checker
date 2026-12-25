@@ -12,6 +12,6 @@ release date, in tables that keep their past releases; the model is not told abo
 - `payroll/`: Statistics Canada tables 14-10-0331 and 14-10-0332, January 2023 to September 2026, in each of the 23
   releases from January 2025 to November 2026.
 
-`scripts/build_statcan.py` builds the last three from the tables downloaded on December 23 and 24, 2026. Adapted from Statistics
-Canada, under the Statistics Canada Open Licence. This does not constitute an endorsement by Statistics Canada of this
-product.
+`scripts/build_statcan.py` builds the last three from the tables downloaded on December 23 and 24, 2026. Adapted from
+Statistics Canada, under the Statistics Canada Open Licence. This does not constitute an endorsement by Statistics Canada
+of this product.

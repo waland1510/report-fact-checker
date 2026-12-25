@@ -8,6 +8,8 @@ from pathlib import Path
 import duckdb
 from pydantic import BaseModel, Field
 
+Names = dict[str, dict[str, set[str]]]
+
 
 class Table(BaseModel):
     name: str = Field(pattern=r"^[a-z_][a-z0-9_]*$")
@@ -52,16 +54,18 @@ class Catalog(BaseModel):
         con.execute("set lock_configuration = true")
         return con
 
-    def names(self, con: duckdb.DuckDBPyConnection) -> dict[str, set[str]]:
-        """Every value of every text column, by column name."""
-        names: dict[str, set[str]] = {}
+    def names(self, con: duckdb.DuckDBPyConnection) -> Names:
+        """Every value of every text column, by table and column."""
+        names: Names = {}
         for table in self.tables:
             for column, kind in con.execute(
                 "select column_name, data_type from information_schema.columns where table_name = ?", [table.name]
             ).fetchall():
                 if kind == "VARCHAR":
                     values = con.execute(f'select distinct "{column}" from {table.name}').fetchall()
-                    names.setdefault(column, set()).update(value for (value,) in values if value is not None)
+                    names.setdefault(table.name, {})[column.lower()] = {
+                        value for (value,) in values if value is not None
+                    }
         return names
 
     def describe(self) -> str:
@@ -72,6 +76,6 @@ class Catalog(BaseModel):
         return "\n".join(lines)
 
 
-def with_digits(names: dict[str, set[str]]) -> frozenset[str]:
-    values = {value for column in names.values() for value in column}
+def with_digits(names: Names) -> frozenset[str]:
+    values = {value for table in names.values() for column in table.values() for value in column}
     return frozenset(v for v in values if any(c.isdigit() for c in v) and any(c.isalpha() for c in v))

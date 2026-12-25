@@ -15,7 +15,7 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer.scope import Scope, traverse_scope
 
-from .catalog import Catalog
+from .catalog import Catalog, Names, Table
 
 _FORBIDDEN_FUNCTIONS = {
     "getenv",
@@ -49,7 +49,7 @@ class Value:
 class Sandbox:
     con: duckdb.DuckDBPyConnection
     catalog: Catalog
-    names: dict[str, set[str]] = field(default_factory=dict)
+    names: Names = field(default_factory=dict)
     timeout_s: float = 10.0
     when_published: Sandbox | None = None
 
@@ -57,7 +57,8 @@ class Sandbox:
         tree = self._parse(sql)
         tables = self._tables(tree)
         self._reject_averaged_averages(tree)
-        self._reject_unknown_names(tree)
+        self._reject_unknown_names(tree, tables)
+        self._reject_arbitrary_rows(tree)
         rows, columns = self._run(tree.sql(dialect="duckdb"))
         if len(rows) != 1 or columns != 1:
             shape = f"{'more than one row' if len(rows) > 1 else f'{len(rows)} row(s)'} and {columns} column(s)"
@@ -99,6 +100,10 @@ class Sandbox:
         tree = statements[0]
         if tree.find(exp.Placeholder, exp.Parameter):
             raise UnusableQueryError("The query has a parameter. Write the id of a hidden figure, such as F2, instead.")
+        if any(node.is_string and "\\\\" in node.name for node in tree.find_all(exp.Literal)):
+            raise UnusableQueryError(
+                "A backslash in a DuckDB string stands for itself. Write it once: '\\[', not '\\\\['."
+            )
         for node in tree.find_all(exp.Func):
             if (node.name if isinstance(node, exp.Anonymous) else node.sql_name()).lower() in _FORBIDDEN_FUNCTIONS:
                 raise UnusableQueryError("Functions that read files or the environment are not allowed.")
@@ -128,14 +133,51 @@ class Sandbox:
                         "Follow its description to combine rows."
                     )
 
-    def _reject_unknown_names(self, tree: exp.Expression) -> None:
+    def _reject_unknown_names(self, tree: exp.Expression, tables: list[Table]) -> None:
+        def values(column: exp.Expression) -> set[str]:
+            columns = (self.names.get(table.name, {}).get(column.name.lower(), set()) for table in tables)
+            return set().union(*columns)
+
         for node in tree.find_all(exp.EQ, exp.In):
             sides = [node.this, *node.expressions, node.args.get("expression")]
-            column = next((self.names.get(s.name.lower()) for s in sides if isinstance(s, exp.Column)), None)
+            known = next((values(s) for s in sides if isinstance(s, exp.Column)), None)
             for side in sides:
-                if column and isinstance(side, exp.Literal) and side.is_string and side.name not in column:
-                    closest = "; ".join(_closest(side.name, column))
+                if known and isinstance(side, exp.Literal) and side.is_string and side.name not in known:
+                    closest = "; ".join(_closest(side.name, known))
                     raise UnusableQueryError(f"The data has no {side.name!r}. The closest names are: {closest}.")
+        for node in tree.find_all(exp.Like, exp.ILike):
+            column, pattern = node.this, node.expression
+            lowered = isinstance(column, exp.Lower)
+            column = column.this if lowered else column
+            if not isinstance(column, exp.Column) or not isinstance(pattern, exp.Literal):
+                continue
+            known = values(column)
+            written = {v.lower() for v in known} if lowered else known
+            if (
+                not known
+                or node.args.get("negate")
+                or node.find_ancestor(exp.Not, exp.Or)
+                or _any_like(pattern.name, written, node)
+            ):
+                continue
+            closest = "; ".join(_closest(pattern.name.strip("%"), known))
+            raise UnusableQueryError(f"No name in the data is like {pattern.name!r}. The closest are: {closest}.")
+
+    def _reject_arbitrary_rows(self, tree: exp.Expression) -> None:
+        """LIMIT without ORDER BY keeps any row, so two runs of the same query could disagree."""
+        for node in tree.find_all(exp.Select):
+            if not node.args.get("limit") or node.args.get("order"):
+                continue
+            whole = node.copy()
+            whole.set("limit", None)
+            try:
+                rows, _ = self._run(f"select distinct * from ({whole.sql(dialect='duckdb')})")
+            except UnusableQueryError:
+                continue
+            if len(rows) > 1:
+                raise UnusableQueryError(
+                    "LIMIT without ORDER BY picks one of several different rows. Filter to the one you mean."
+                )
 
     def _run(self, sql: str) -> tuple[list[tuple], int]:
         timer = threading.Timer(self.timeout_s, self.con.interrupt)
@@ -151,14 +193,24 @@ class Sandbox:
             timer.cancel()
 
 
+def _any_like(pattern: str, values: set[str], node: exp.Expression) -> bool:
+    regex = "".join({"%": ".*", "_": "."}.get(c, re.escape(c)) for c in pattern)
+    flags = re.DOTALL | (re.IGNORECASE if isinstance(node, exp.ILike) else 0)
+    return any(re.fullmatch(regex, value, flags) for value in values)
+
+
 def _closest(name: str, values: set[str], count: int = 8) -> list[str]:
-    words = set(re.findall(r"\w{3,}", name.lower()))
+    words = _words(name)
 
     def score(value: str) -> float:
-        shared = len(words & set(re.findall(r"\w{3,}", value.lower()))) / max(len(words), 1)
+        shared = len(words & _words(value)) / max(len(words), 1)
         return shared + SequenceMatcher(None, name.lower(), value.lower()).ratio()
 
     return sorted(values, key=lambda v: (-score(v), v))[:count]
+
+
+def _words(name: str) -> set[str]:
+    return set(re.findall(r"\d+|\w{3,}", name.lower()))
 
 
 def _is_number(raw: Any) -> bool:

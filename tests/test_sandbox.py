@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from fact_checker.sandbox import Sandbox, UnusableQueryError
@@ -64,3 +66,51 @@ def test_a_sample_value_has_a_margin_and_an_exact_one_does_not(sandbox):
     assert 0.05 < mean.margin < 0.5
     assert rare.margin > mean.margin * 3
     assert sandbox.value("select sum(trips) from daily_borough").margin == 0
+
+
+@pytest.fixture
+def box(con, catalog):
+    return Sandbox(con, catalog, catalog.names(con))
+
+
+@pytest.mark.parametrize(
+    ("sql", "problem"),
+    [
+        ("select sum(trips) from daily_borough where borough like '%[Verdun]%'", "No name in the data is like"),
+        ("select sum(trips) from daily_borough where lower(borough) like '%Verdun%'", "The closest are: Verdun;"),
+        (r"select count(*) from stations where regexp_matches(station, '\\d')", "Write it once"),
+        ("select trips from daily_borough where borough = 'Verdun' limit 1", "picks one of several"),
+        (
+            "select (select trips from daily_borough where borough = 'Verdun' limit 1) + count(*) from stations",
+            "picks one",
+        ),
+    ],
+)
+def test_a_filter_that_matches_nothing_or_anything_is_sent_back(box, sql, problem):
+    with pytest.raises(UnusableQueryError, match=re.escape(problem)):
+        box.value(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select sum(trips) from daily_borough where borough ilike '%verdun%'",
+        "select sum(trips) from daily_borough where lower(borough) like '%verdun%'",
+        "select sum(trips) from daily_borough where borough not like '%total%'",
+        "select sum(trips) from daily_borough where borough like 'Verdun%' or borough like 'Total%'",
+        "select distinct borough = 'Verdun' from daily_borough where borough = 'Verdun' limit 1",
+        "select trips from daily_borough where borough = 'Verdun' order by trips desc limit 1",
+        r"select count(*) from stations where regexp_matches(station, '\d')",
+    ],
+)
+def test_a_filter_that_settles_the_row_is_accepted(box, sql):
+    assert box.value(sql).raw
+
+
+def test_a_name_from_another_table_is_unknown_here(box, catalog, con):
+    names = catalog.names(con)
+    names["stations"]["borough"] = names["stations"]["borough"] | {"Elsewhere"}
+    other = Sandbox(con, catalog, names)
+
+    with pytest.raises(UnusableQueryError, match="The data has no 'Elsewhere'"):
+        other.value("select sum(trips) from daily_borough where borough = 'Elsewhere'")

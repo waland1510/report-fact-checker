@@ -14,7 +14,7 @@ import duckdb
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 CITIES = "GEO not like '%,%'"
-INDUSTRY = '"North American Industry Classification System (NAICS)"'
+INDUSTRY = """regexp_replace("North American Industry Classification System (NAICS)", ',[ 0-9,]*\\]$', ']')"""
 
 
 def main(folder: Path) -> None:

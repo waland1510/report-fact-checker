@@ -122,6 +122,28 @@ async def test_a_fall_that_became_a_rise_is_revised(releases):
     assert "size of the fall" in model.asked[1][1].problem
 
 
+async def test_a_count_of_nothing_is_asked_again(releases):
+    nothing = "select count(*) from payroll where jobs < 0"
+    finding, model, _ = await check("Payrolls had 940 jobs.", releases, nothing, more=[SEPTEMBER])
+
+    assert (finding.verdict, len(model.asked)) == ("revised", 2)
+    assert "The result is 0." in model.asked[1][1].problem
+
+
+async def test_the_day_of_publication_is_not_a_claim(releases):
+    finding, model, _ = await check("November 27, 2025: payrolls fell.", releases, SEPTEMBER)
+
+    assert (finding.verdict, finding.reason) == ("context", "the day the report was published")
+    assert model.asked == []
+
+
+async def test_the_day_of_publication_stays_no_claim_when_read_as_a_limit(releases):
+    model = ScriptedModel({}, defining={"F1"})
+    report = await Checker(model, Catalog.load(releases), releases, NOVEMBER).check("November 27, 2025: payrolls fell.")
+
+    assert report.findings[0].verdict == "context"
+
+
 async def test_two_readings_that_disagree_on_the_day_go_to_a_person(releases):
     finding, _, _ = await check(
         "Payrolls had 490 jobs.", releases, SEPTEMBER, more=["select max(jobs) / 2 - 10 from payroll"]

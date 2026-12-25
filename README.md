@@ -28,8 +28,7 @@ The model never judges a figure, and never sees the one it is checking.
 
 Some tables keep their past releases. With `--published 2025-11-27`, a figure that no longer matches is checked again
 against the data of that day, and reported as **revised since** if it was right then:
-`python -m fact_checker check report.md --data data/payroll --published 2025-11-27`. This has been tested in code, but
-not yet with a real model ([ADR 8](docs/adr/0008-wrong-or-revised-since.md)).
+`python -m fact_checker check report.md --data data/payroll --published 2025-11-27`.
 
 The reasons are in [docs/adr](docs/adr).
 
@@ -45,6 +44,10 @@ The reasons are in [docs/adr](docs/adr).
 
 The population release was right when it was published. Its estimates were preliminary, and the table has been revised
 since: the quarter it reports as a fall of 76,068 people is now a rise of 114,941.
+
+A payroll release tests that. It was checked once, with its publication date and eight errors planted: all eight were
+caught, 57 of 58 figures revised since were recognised, and 4 of the other 92 were false alarms
+([results](evals/results/payroll-20261224.md), [ADR 8](docs/adr/0008-wrong-or-revised-since.md)).
 
 Three earlier articles were less kind: 21 false alarms in 192, which led to the first question in step 6. On the three
 reports written for testing, all 17 planted errors are caught, with 1 false alarm in 70.

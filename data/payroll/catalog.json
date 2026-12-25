@@ -4,20 +4,22 @@
       "name": "payroll_by_industry",
       "file": "by_industry.parquet",
       "released": "released",
-      "description": "Statistics Canada's Survey of Employment, Payrolls and Hours for all of Canada, by month from January 2023 to September 2026, seasonally adjusted. One row per month and industry, at every level: sectors have two-digit codes, such as Manufacturing [31-33], subsectors three and industry groups four, so never add up rows of different levels. The total for all industries is Industrial aggregate including unclassified businesses [00-91N] for employees, and Industrial aggregate excluding unclassified businesses [11-91N] for earnings. Hours worked and job vacancies are not recorded.",
+      "description": "Statistics Canada's Survey of Employment, Payrolls and Hours for all of Canada, by month from January 2023 to September 2026, seasonally adjusted. One row per month and industry, at every level, told apart by the code in brackets: the 20 sectors have two digits, such as Construction [23], Manufacturing [31-33] or Forestry, logging and support [11N]; subsectors have three, such as Food manufacturing [311]; industry groups have four. Never add up rows of different levels. A sector with only one subsector has only the sector's row. Other codes ending in N are totals: for all industries use Industrial aggregate including unclassified businesses [00-91N] for employees, and Industrial aggregate excluding unclassified businesses [11-91N] for earnings. In Statistics Canada's texts a cumulative change since a month includes that month's own change, so it starts from the month before: since January 2025 means compared with December 2024. But from June to January means January compared with June. Changes that are too small are called little changed and are not counted as increases or decreases; the tables do not say which ones, so the number of sectors or subsectors with an increase or decrease cannot be checked. Hours worked and job vacancies are not recorded.",
       "columns": {
         "month": "date, first day of the month",
         "industry": "text: the name with its code in brackets",
         "employees": "bigint: payroll employment, the number of employees receiving pay",
         "average_weekly_earnings": "double: dollars, including overtime"
       },
-      "pre_averaged": ["average_weekly_earnings"]
+      "pre_averaged": [
+        "average_weekly_earnings"
+      ]
     },
     {
       "name": "payroll_by_province",
       "file": "by_province.parquet",
       "released": "released",
-      "description": "The same survey for Canada and each province and territory, but only for sectors and the totals.",
+      "description": "The same survey for Canada and each province and territory, but only for the 20 sectors and the totals, with the same codes.",
       "columns": {
         "month": "date, first day of the month",
         "geography": "text: Canada, a province or a territory",
@@ -25,7 +27,9 @@
         "employees": "bigint",
         "average_weekly_earnings": "double: dollars, including overtime"
       },
-      "pre_averaged": ["average_weekly_earnings"]
+      "pre_averaged": [
+        "average_weekly_earnings"
+      ]
     }
   ]
 }
