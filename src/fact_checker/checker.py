@@ -7,6 +7,7 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
@@ -21,7 +22,7 @@ from .sandbox import Sandbox, UnusableQueryError
 _NARROW = 0.05
 _ID = re.compile(r"(?<![A-Za-z0-9])F\d+(?![A-Za-z0-9])")
 
-Verdict = Literal["supported", "close", "contradicted", "unverifiable", "context"]
+Verdict = Literal["supported", "revised", "close", "contradicted", "unverifiable", "context"]
 
 
 class Finding(BaseModel):
@@ -30,6 +31,7 @@ class Finding(BaseModel):
     sentence: str
     verdict: Verdict
     actual: str | None = None
+    as_published: str | None = None
     second_actual: str | None = None
     reading: str = ""
     reason: str | None = None
@@ -53,17 +55,21 @@ class Checker:
     model: Model
     catalog: Catalog
     data: Path
+    published: date | None = None
     concurrency: int = 8
     max_figures: int = 200
 
     async def check(self, text: str) -> Report:
         con = self.catalog.connect(self.data)
+        then = None
         try:
+            then = self.catalog.connect(self.data, self.published) if self.published else None
             names = self.catalog.names(con)
             figures = find_figures(text, with_digits(names))
             if len(figures) > self.max_figures:
                 raise ValueError(f"The report has {len(figures)} figures; the limit is {self.max_figures}.")
             sandbox, gate = Sandbox(con, self.catalog, names), asyncio.Semaphore(self.concurrency)
+            sandbox.when_published = Sandbox(then, self.catalog, names) if then else None
             definitions = await self._definitions(text, figures, gate)
 
             async def one(figure: Figure) -> Finding:
@@ -84,6 +90,8 @@ class Checker:
                 findings[i] = _doubted(findings[i], "another figure uses it as a limit")
         finally:
             con.close()
+            if then:
+                then.close()
         return Report(findings=list(findings.values()), not_checked=_sentences_without_figures(text, figures))
 
     async def _definitions(self, text: str, figures: list[Figure], gate: asyncio.Semaphore) -> set[str]:
@@ -124,7 +132,8 @@ class Checker:
         fit = await self.model.fit(self.catalog.describe(), ask(definitions | set(first.needs)), first.sql or "")
         if fit.verdict == "different":
             reason = f"the data has {first.actual} for something close to it ({first.reading}), but {fit.difference}"
-            return first.model_copy(update={"verdict": "unverifiable", "actual": None, "reason": reason})
+            unknown = {"verdict": "unverifiable", "actual": None, "as_published": None, "reason": reason}
+            return first.model_copy(update=unknown)
         return _confirmed(first, await self._answer(finding, figure, ask, definitions, hidden, sandbox))
 
     async def _answer(
@@ -171,6 +180,7 @@ class Checker:
         value = sandbox.value(proposal.sql)
         actual = convert(figure, value.raw, proposal.unit)
         finding.actual, finding.from_sample, finding.reason = show(figure, actual), value.from_sample, None
+        finding.as_published = None
         if supports(figure, actual):
             finding.verdict = "supported"
         elif value.from_sample and figure.kind not in ("date", "time"):
@@ -183,6 +193,28 @@ class Checker:
             finding.verdict, finding.reason = "close", difference
         elif finding.verdict == "contradicted":
             finding.likely_cause = likely_cause(figure, actual)
+        if finding.verdict in ("contradicted", "close") and sandbox.when_published:
+            Checker._decide_as_published(finding, figure, actual, proposal, sandbox.when_published)
+
+    @staticmethod
+    def _decide_as_published(
+        finding: Finding, figure: Figure, actual: float | date, proposal: Proposal, sandbox: Sandbox
+    ) -> None:
+        """A figure that matches the data of its day was right, whatever the data says now."""
+        try:
+            then = convert(figure, sandbox.value(proposal.sql or "").raw, proposal.unit)
+        except (UnusableQueryError, UnitMismatchError):
+            return
+        if then == actual:
+            return
+        finding.as_published = show(figure, then)
+        if supports(figure, then):
+            finding.verdict, finding.reason, finding.likely_cause = "revised", None, None
+        elif difference := gap(figure, then):
+            finding.verdict, finding.reason, finding.likely_cause = "close", difference, None
+        else:
+            finding.verdict, finding.reason = "contradicted", None
+            finding.likely_cause = likely_cause(figure, then)
 
     @staticmethod
     def _decide_from_sample(finding: Finding, figure: Figure, actual: float, margin: float | None, unit: Unit) -> None:
@@ -205,7 +237,8 @@ def _doubtful(finding: Finding, figure: Figure) -> str | None:
     """What to ask about a usable result, judged only from the result, so that it says nothing about the claim."""
     if finding.verdict == "unverifiable":
         return "The sample is too small for this. Use an exact table if one can answer it."
-    if not figure.signed and (finding.actual or "").startswith("-"):
+    shown = (finding.actual or "", finding.as_published or "")
+    if finding.verdict != "revised" and not figure.signed and any(value.startswith("-") for value in shown):
         return (
             "The result is negative, but the figure is written without a sign. "
             "If the sentence already says that it fell, return the size of the fall as a positive number."
@@ -217,25 +250,27 @@ def _confirmed(first: Finding, second: Finding) -> Finding:
     """Calling a figure wrong takes two blind queries. If only one says so, a person has to look."""
     attempts = first.attempts + second.attempts
     if second.verdict == "contradicted":
-        other = second.actual if second.actual != first.actual else None
+        other = _of_its_day(second) if _of_its_day(second) != _of_its_day(first) else None
         return first.model_copy(update={"attempts": attempts, "second_actual": other})
-    outcome = f"{second.actual} ({second.reading})" if second.actual else second.reason or "no answer"
-    reason = f"two readings disagree: {first.actual} ({first.reading}), and {outcome}"
-    return first.model_copy(
-        update={"verdict": "unverifiable", "actual": None, "likely_cause": None, "attempts": attempts, "reason": reason}
-    )
+    outcome = f"{_of_its_day(second)} ({second.reading})" if second.actual else second.reason or "no answer"
+    reason = f"two readings disagree: {_of_its_day(first)} ({first.reading}), and {outcome}"
+    unknown = {"verdict": "unverifiable", "actual": None, "as_published": None, "likely_cause": None}
+    return first.model_copy(update={**unknown, "attempts": attempts, "reason": reason})
+
+
+def _of_its_day(finding: Finding) -> str | None:
+    return finding.as_published or finding.actual
 
 
 def _doubted(finding: Finding, doubt: str) -> Finding:
     """The verdict on a figure that may only be a limit: it can be supported, but only a person can call it wrong."""
-    if finding.verdict == "supported":
+    if finding.verdict in ("supported", "revised"):
         return finding
     if finding.verdict == "unverifiable":
         return finding.model_copy(update={"verdict": "context", "reason": "says what another figure is about"})
     reason = f"{doubt}; as a claim, the data says {finding.actual} ({finding.reading})"
-    return finding.model_copy(
-        update={"verdict": "unverifiable", "actual": None, "likely_cause": None, "reason": reason}
-    )
+    unknown = {"verdict": "unverifiable", "actual": None, "as_published": None, "likely_cause": None}
+    return finding.model_copy(update={**unknown, "reason": reason})
 
 
 def _used(text: str, figure: Figure, figures: list[Figure], findings: dict[str, Finding]) -> bool:

@@ -1,7 +1,8 @@
 """Reports with known errors. Each figure is marked {{text|verdict|key|known error}}; the checker sees plain text.
 
 Where more than one verdict is right, the mark lists them: supported/unverifiable. A first line such as
-<!-- data: data/cpi --> names the data folder; without one it is data/bixi.
+<!-- data: data/cpi --> names the data folder; without one it is data/bixi. It can also give the day the
+report came out, as in <!-- data: data/payroll, published: 2025-11-27 -->.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from .catalog import Catalog, with_digits
@@ -18,7 +20,7 @@ from .figures import find_figures
 from .model import Model, Proposal
 
 ROOT = Path(__file__).resolve().parents[2]
-_DATA = re.compile(r"<!-- data: (\S+) -->\n")
+_DATA = re.compile(r"<!-- data: ([\w/-]+)(?:, published: ([\d-]+))? -->\n")
 _MARK = re.compile(r"\{\{(?P<text>[^{}|]+)\|(?P<verdict>[\w/]+)\|(?P<key>\w+)(?:\|(?P<planted>[^{}|]+))?\}\}")
 
 
@@ -36,6 +38,7 @@ class Case:
     text: str
     expected: list[Expected]
     data: Path = ROOT / "data" / "bixi"
+    published: date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,9 +53,9 @@ class Graded:
 
 @dataclass(frozen=True, slots=True)
 class Score:
-    """A planted error marked supported is the worst outcome: the reader is told a wrong number was checked.
-
-    A false alarm is anything else marked contradicted, including limits and figures the data cannot settle.
+    """A planted error marked supported is the worst outcome: the reader is told a wrong number was checked. Calling it
+    right when published is as bad. A false alarm is anything else marked contradicted, including limits and figures the
+    data cannot settle.
     """
 
     planted: int
@@ -69,6 +72,8 @@ def load_case(path: Path) -> Case:
     data = {}
     if named := _DATA.match(source):
         source, data = source[named.end() :], {"data": ROOT / named[1]}
+        if named[2]:
+            data["published"] = date.fromisoformat(named[2])
     expected = [Expected(m["key"], m["text"], m["verdict"], m["planted"]) for m in _MARK.finditer(source)]
     return Case(path.stem, _MARK.sub(lambda m: m["text"], source), expected, **data)
 
@@ -87,7 +92,7 @@ def score(graded: list[Graded]) -> Score:
     return Score(
         planted=len(planted),
         caught=sum(g.finding.verdict == "contradicted" for g in planted),
-        false_comfort=sum(g.finding.verdict == "supported" for g in planted),
+        false_comfort=sum(g.finding.verdict in ("supported", "revised") for g in planted),
         others=len(others),
         false_alarms=sum(g.finding.verdict == "contradicted" and not g.passed for g in others),
         correct=sum(g.passed for g in graded),
@@ -136,7 +141,8 @@ def to_markdown(model: str, rounds: dict[str, list[list[Graded]]]) -> str:
 
 
 async def run(case: Case, model: Model) -> list[Graded]:
-    return grade(case, await Checker(model, Catalog.load(case.data), case.data).check(case.text))
+    checker = Checker(model, Catalog.load(case.data), case.data, case.published)
+    return grade(case, await checker.check(case.text))
 
 
 def scripted(case: Case, golden: dict[str, Proposal | None]) -> ScriptedModel:

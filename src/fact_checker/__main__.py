@@ -11,6 +11,7 @@ import asyncio
 import os
 import sys
 import time
+from datetime import date
 from pathlib import Path
 
 from . import evals, pdf, render
@@ -25,7 +26,8 @@ from .statement import read
 
 async def check(args: argparse.Namespace) -> int:
     model = AzureModel.from_env()
-    report = await Checker(model, Catalog.load(args.data), args.data).check(args.report.read_text())
+    checker = Checker(model, Catalog.load(args.data), args.data, args.published)
+    report = await checker.check(args.report.read_text())
     text = report.model_dump_json(indent=2) if args.json else render.to_markdown(report, args.report.name)
     if args.out:
         args.out.write_text(text)
@@ -81,6 +83,12 @@ def main(argv: list[str] | None = None) -> int:
     c = commands.add_parser("check", help="check the figures in a report")
     c.add_argument("report", type=Path)
     c.add_argument("--data", type=Path, default=ROOT / "data" / "bixi")
+    c.add_argument(
+        "--published",
+        type=date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        help="when the report came out, to tell figures that were wrong from figures revised since",
+    )
     c.add_argument("--json", action="store_true")
     c.add_argument("--out", type=Path)
     a = commands.add_parser("agree", help="check that a financial statement agrees with itself")

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Literal
 
@@ -114,7 +114,22 @@ def find_figures(report: str, names: frozenset[str] = frozenset()) -> list[Figur
         add(m.start(), m.end(), **_spelled(m, report))
 
     ordered = sorted(found, key=lambda f: f["start"])
-    return [Figure(id=f"F{i}", qualifier=_qualifier(report, f["start"]), **f) for i, f in enumerate(ordered, 1)]
+    figures = [Figure(id=f"F{i}", qualifier=_qualifier(report, f["start"]), **f) for i, f in enumerate(ordered, 1)]
+    unit = _rounded_to(figures)
+    return [replace(f, step=max(f.step, unit / 2)) if unit and _is_multiple(f, unit) else f for f in figures]
+
+
+def _rounded_to(figures: list[Figure]) -> int | None:
+    """The unit a whole report rounds its counts to, if it has one: then 900 covers 850 to 950."""
+    counts = [f for f in figures if f.kind == "number" and abs(f.value) >= 1000]
+    for unit in (1000, 100):
+        if len(counts) >= 5 and sum(_is_multiple(f, unit) for f in counts) >= 0.8 * len(counts):
+            return unit
+    return None
+
+
+def _is_multiple(figure: Figure, unit: int) -> bool:
+    return figure.kind == "number" and figure.value != 0 and figure.value % unit == 0
 
 
 def _date(m: re.Match[str]) -> tuple[int, int, int | None] | None:

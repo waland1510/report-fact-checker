@@ -51,6 +51,7 @@ class Sandbox:
     catalog: Catalog
     names: dict[str, set[str]] = field(default_factory=dict)
     timeout_s: float = 10.0
+    when_published: Sandbox | None = None
 
     def value(self, sql: str) -> Value:
         tree = self._parse(sql)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 import duckdb
@@ -15,6 +16,7 @@ class Table(BaseModel):
     columns: dict[str, str]
     pre_averaged: list[str] = Field(default_factory=list)
     sample: bool = False
+    released: str | None = Field(default=None, pattern=r"^[a-z_][a-z0-9_]*$")
 
 
 class Catalog(BaseModel):
@@ -31,11 +33,21 @@ class Catalog(BaseModel):
     def pre_averaged(self) -> set[str]:
         return {column for table in self.tables for column in table.pre_averaged}
 
-    def connect(self, folder: Path) -> duckdb.DuckDBPyConnection:
+    def connect(self, folder: Path, published: date | None = None) -> duckdb.DuckDBPyConnection:
+        """The newest release of each table, or the one that was current on the day a report was published."""
+        if published and not any(table.released for table in self.tables):
+            raise ValueError("none of these tables keeps its past releases, so a publication date has no use")
         con = duckdb.connect(":memory:")
         for table in self.tables:
             path = (folder / table.file).as_posix().replace("'", "''")
-            con.execute(f"create table {table.name} as select * from '{path}'")
+            rows = f"select * from '{path}'"
+            if table.released:
+                until = f"where {table.released} <= date '{published}'" if published else ""
+                (release,) = con.execute(f"select max({table.released}) from '{path}' {until}").fetchone()
+                if release is None:
+                    raise ValueError(f"{table.name} has no release from {published} or earlier")
+                rows = f"select * exclude ({table.released}) from '{path}' where {table.released} = date '{release}'"
+            con.execute(f"create table {table.name} as {rows}")
         con.execute("set enable_external_access = false")
         con.execute("set lock_configuration = true")
         return con

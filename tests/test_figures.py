@@ -116,3 +116,29 @@ def test_words_that_loosen_a_figure(text, qualifier):
 )
 def test_rounding_follows_how_precisely_the_figure_is_written(text, step):
     assert one(text).step == pytest.approx(step)
+
+
+@pytest.mark.parametrize(
+    ("counts", "step"),
+    [
+        ("58,000, 43,200, 19,100, 9,600 and 1,317", 50),
+        ("-58,000, +43,200, -19,100, -9,600 and 1,317", 50),
+        ("58,000, 43,217, 19,103, 9,600 and 1,317", 9),
+        ("58,000, 43,200, 19,100 and 9,600", 9),
+    ],
+)
+def test_a_report_that_rounds_to_hundreds_does_so_everywhere(counts, step):
+    figures = find_figures(f"Changes of {counts}, then 900.")
+
+    assert figures[-1].text == "900"
+    assert figures[-1].step == pytest.approx(step)
+
+
+def test_a_signed_figure_is_rounded_like_the_rest():
+    figures = find_figures("Changes of 58,000, 43,200, 19,100, 9,600 and 1,317, led by paper (-900).")
+
+    assert (figures[-1].value, figures[-1].step) == (-900, 50)
+
+
+def test_a_report_that_rounds_to_thousands_does_so_everywhere():
+    assert find_figures("Changes of 66,000, 43,000, 19,000, 9,000 and 12,000, then 7,000.")[-1].step == 500

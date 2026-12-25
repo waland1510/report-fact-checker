@@ -26,6 +26,11 @@ The model never judges a figure, and never sees the one it is checking.
 6. **Calling a figure wrong takes two more answers.** Does the query measure what the sentence is about? Does a
    second, separate query also contradict the figure? If either answer is no, the figure goes to a person.
 
+Some tables keep their past releases. With `--published 2025-11-27`, a figure that no longer matches is checked again
+against the data of that day, and reported as **revised since** if it was right then:
+`python -m fact_checker check report.md --data data/payroll --published 2025-11-27`. This has been tested in code, but
+not yet with a real model ([ADR 8](docs/adr/0008-wrong-or-revised-since.md)).
+
 The reasons are in [docs/adr](docs/adr).
 
 ## Results

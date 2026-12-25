@@ -10,6 +10,7 @@ from .totals import Check
 
 _TITLES = {
     "contradicted": "Contradicted",
+    "revised": "Revised since",
     "close": "Close, but not equal",
     "unverifiable": "Could not be checked",
     "supported": "Supported",
@@ -18,7 +19,8 @@ _TITLES = {
 
 
 def to_markdown(report: Report, title: str) -> str:
-    counts = " · ".join(f"{report.count(v)} {label.lower()}" for v, label in _TITLES.items())
+    shown = [v for v in _TITLES if v != "revised" or report.count(v)]
+    counts = " · ".join(f"{report.count(v)} {_TITLES[v].lower()}" for v in shown)
     lines = [f"# Fact check: {title}", "", counts]
     for verdict, label in _TITLES.items():
         findings = [f for f in report.findings if f.verdict == verdict]
@@ -26,6 +28,8 @@ def to_markdown(report: Report, title: str) -> str:
             lines += ["", f"## {label}", ""]
             if verdict == "close":
                 lines += ["Within 1%. This is more often another way of counting or rounding than a mistake.", ""]
+            if verdict == "revised":
+                lines += ["These matched the data when the report was published. The data has changed since.", ""]
             lines += [line for f in findings for line in _lines(f)]
     if report.not_checked:
         lines += ["", "## Sentences with no figure, not checked", ""] + [f"- {s}" for s in report.not_checked]
@@ -104,14 +108,20 @@ def _lines(f: Finding) -> list[str]:
     if f.verdict == "unverifiable":
         return [f"- **{f.figure}**: {f.reason or 'no reason given'}", f"  > {f.sentence}"]
     source = ", from a sample" if f.from_sample else ""
+    if f.verdict == "revised":
+        return [f"- **{f.figure}** is now **{f.actual}** ({f.reading})", f"  > {f.sentence}"]
     if f.verdict == "close":
+        said = f"said **{f.as_published}** when this was published" if f.as_published else f"says **{f.actual}**"
         return [
-            f"- **{f.figure}**: the data says **{f.actual}**{source}; {f.reason} ({f.reading})",
+            f"- **{f.figure}**: the data {said}{source}; {f.reason} ({f.reading})",
             f"  > {f.sentence}",
         ]
     if f.verdict == "supported":
         return [f"- **{f.figure}**: the data says {f.actual}{source} ({f.reading})"]
-    lines = [f"- **{f.figure}** should be **{f.actual}**{source} ({f.reading})", f"  > {f.sentence}"]
+    right = f"should be **{f.actual}**"
+    if f.as_published:
+        right = f"should have been **{f.as_published}** when this was published, and is now **{f.actual}**"
+    lines = [f"- **{f.figure}** {right}{source} ({f.reading})", f"  > {f.sentence}"]
     if f.second_actual:
         lines.append(f"  - A second query also contradicts it, but says {f.second_actual}")
     if f.likely_cause:
